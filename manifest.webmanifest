@@ -1,6 +1,6 @@
 {
-  "name": "Hantel & Teller",
-  "short_name": "Hantel&Teller",
+  "name": "GymLog",
+  "short_name": "GymLog",
   "description": "Trainingsplan mit automatischer Progression und Kalorientracker.",
   "lang": "de",
   "start_url": "./",

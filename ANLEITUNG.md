@@ -1,4 +1,4 @@
-# Hantel & Teller – Einrichtung
+# GymLog – Einrichtung
 
 Einmalig, ca. 20 Minuten. Alles ist kostenlos, du brauchst keine Kreditkarte.
 

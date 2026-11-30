@@ -8,12 +8,18 @@
   --body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
   color-scheme:light;
 }
-@media (prefers-color-scheme: dark){ :root{
+@media (prefers-color-scheme: dark){ :root:not([data-mode="light"]){
   --bg:#0D1117; --surface:#151B24; --surface-2:#1D2531; --fg:#E8EDF4; --muted:#93A0B2; --line:#283241;
   --accent:#5D8DFF; --accent-fg:#0B1020; --accent-soft:#1A2747;
   --up:#45C27B; --up-soft:#16301F; --hold:#E3BB45; --hold-soft:#33290D; --down:#F06A62; --down-soft:#3A1715; --new:#93A0B2; --new-soft:#1D2531;
   --shadow:0 10px 30px rgba(0,0,0,.45); color-scheme:dark;
 }}
+:root[data-mode="dark"]{
+  --bg:#0D1117; --surface:#151B24; --surface-2:#1D2531; --fg:#E8EDF4; --muted:#93A0B2; --line:#283241;
+  --accent:#5D8DFF; --accent-fg:#0B1020; --accent-soft:#1A2747;
+  --up:#45C27B; --up-soft:#16301F; --hold:#E3BB45; --hold-soft:#33290D; --down:#F06A62; --down-soft:#3A1715; --new:#93A0B2; --new-soft:#1D2531;
+  --shadow:0 10px 30px rgba(0,0,0,.45); color-scheme:dark;
+}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
@@ -203,6 +209,10 @@ label.btn input[type=file]{display:none}
 .daypick{display:flex;gap:6px;flex-wrap:wrap}
 .daypick button{width:44px;height:40px;border-radius:9px;border:1px solid var(--line);background:var(--surface);font-weight:700;cursor:pointer;color:var(--muted)}
 .daypick button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.swatch{display:flex;align-items:center;gap:8px;border:2px solid var(--line);background:var(--surface);border-radius:12px;padding:10px;cursor:pointer;font-weight:600;color:var(--fg);min-width:0}
+.swatch i{width:22px;height:22px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.swatch[aria-pressed=true]{border-color:var(--accent)}
 .login{max-width:420px;margin:24px auto 0;width:100%}
 .login h1{font-size:40px}
 .divider{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}

@@ -37,6 +37,35 @@ const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+/* ---------- colour themes: [name, light accent, light soft, dark accent, dark soft] ---------- */
+const THEMES = {
+  blau: ['Blau', '#1F4FD8', '#DCE5FB', '#5D8DFF', '#1A2747'],
+  gruen: ['Grün', '#0F7B5F', '#D3EFE6', '#34C79A', '#0F2C24'],
+  orange: ['Orange', '#C2410C', '#FBE3D6', '#FB8A4C', '#3A1E10'],
+  violett: ['Violett', '#6D28D9', '#E9DDFB', '#A78BFA', '#251B42'],
+  rot: ['Rot', '#C8102E', '#F9D9DE', '#F4606F', '#3B151A'],
+  graphit: ['Graphit', '#1F2937', '#E2E6EC', '#D1D9E4', '#232B36']
+};
+const MODES = [['auto', 'Wie Handy'], ['light', 'Hell'], ['dark', 'Dunkel']];
+const darkMq = matchMedia('(prefers-color-scheme: dark)');
+function currentTheme() { return (S.settings && S.settings.theme) || LS.get('ht-theme') || { accent: 'blau', mode: 'auto' }; }
+function applyTheme() {
+  const t = currentTheme(), th = THEMES[t.accent] || THEMES.blau, root = document.documentElement;
+  if (t.mode === 'light' || t.mode === 'dark') root.dataset.mode = t.mode; else delete root.dataset.mode;
+  const dark = t.mode === 'dark' || (t.mode !== 'light' && darkMq.matches);
+  root.style.setProperty('--accent', dark ? th[3] : th[1]);
+  root.style.setProperty('--accent-soft', dark ? th[4] : th[2]);
+  root.style.setProperty('--accent-fg', dark ? '#0B1020' : '#FFFFFF');
+  const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = dark ? '#0D1117' : '#EEF1F5';
+}
+darkMq.addEventListener && darkMq.addEventListener('change', applyTheme);
+function setTheme(patch) {
+  const t = { ...currentTheme(), ...patch };
+  LS.set('ht-theme', t);
+  if (S.settings) { S.settings.theme = t; Store.saveSettings(); }
+  applyTheme();
+}
+
 /* ---------- exercise library: [id, name, muscle, equipment, sets, min, max, inc, rest] ---------- */
 const MUSCLES = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine vorn', 'Beine hinten & Po', 'Waden', 'Bauch'];
 const EQUIP = { M: 'Maschine', K: 'Kabel', KH: 'Kurzhantel', LH: 'Langhantel', KG: 'Körpergewicht' };
@@ -104,19 +133,46 @@ const libById = id => libAll().find(x => x.id === id);
 const exMuscle = e => e.muscle || (libById(e.id) || {}).muscle || 'Sonstiges';
 const exEquip = e => e.equip || (libById(e.id) || {}).equip || '';
 const mk = (id, sets) => { const l = LIB.find(x => x.id === id); return { id, name: l.name, muscle: l.muscle, equip: l.equip, sets: sets || l.sets, min: l.min, max: l.max, inc: l.inc, rest: l.rest }; };
+const day = (id, name, focus, exercises) => ({ id, name, focus, exercises });
 const TEMPLATES = {
-  maschinen: { name: 'Maschinen-Fokus', days: [
+  m2: { freq: 2, name: 'Ganzkörper A/B', desc: '2 Ganzkörper-Tage im Wechsel', days: [
+    day('A', 'Tag A', 'Beinpresse · Brustpresse', [mk('legpress', 3), mk('chestpress', 3), mk('csrow', 3), mk('lycurl', 3), mk('shoulderpress', 2), mk('latraisem', 2), mk('curlm', 2), mk('pushdown', 2), mk('calf', 2)]),
+    day('B', 'Tag B', 'Hackenschmidt · Latzug', [mk('hack', 3), mk('inclinechestpress', 3), mk('latpd', 3), mk('hipthrust', 3), mk('securl', 2), mk('cablelatraise', 2), mk('preacher', 2), mk('triextm', 2), mk('seatedcalf', 2)])
+  ]},
+  maschinen: { freq: 3, name: 'Ganzkörper A/B/C', desc: '3 Ganzkörper-Tage im Wechsel', days: [
     { id: 'A', name: 'Tag A', focus: 'Beinpresse · Brustpresse', exercises: [mk('legpress', 3), mk('chestpress', 3), mk('csrow', 3), mk('lycurl', 3), mk('latraisem', 3), mk('curlm', 2), mk('pushdown', 2)] },
     { id: 'B', name: 'Tag B', focus: 'Hackenschmidt · Latzug', exercises: [mk('hack', 3), mk('inclinechestpress', 3), mk('latpd', 3), mk('securl', 3), mk('shoulderpress', 2), mk('cablelatraise', 2), mk('preacher', 2), mk('calf', 3)] },
     { id: 'C', name: 'Tag C', focus: 'Hip Thrust · Butterfly', exercises: [mk('hipthrust', 3), mk('legext', 3), mk('pecdeck', 3), mk('seatedrowm', 3), mk('latpdclose', 2), mk('reversefly', 2), mk('triextm', 2), mk('cablecurl', 2)] }
   ]},
-  freihantel: { name: 'Freihantel-Klassiker', days: [
+  m4: { freq: 4, name: 'Ober-/Unterkörper', desc: '2× Oberkörper, 2× Unterkörper', days: [
+    day('A', 'Oberkörper A', 'Brustpresse · Rudern', [mk('chestpress', 3), mk('csrow', 3), mk('shoulderpress', 3), mk('latpd', 3), mk('latraisem', 2), mk('curlm', 2), mk('pushdown', 2)]),
+    day('B', 'Unterkörper A', 'Beinpresse · Beinbeuger', [mk('legpress', 3), mk('lycurl', 3), mk('legext', 3), mk('hipthrust', 2), mk('calf', 3), mk('crunchm', 2)]),
+    day('C', 'Oberkörper B', 'Schräge Presse · Latzug eng', [mk('inclinechestpress', 3), mk('seatedrowm', 3), mk('latpdclose', 3), mk('pecdeck', 2), mk('cablelatraise', 3), mk('preacher', 2), mk('triextm', 2)]),
+    day('D', 'Unterkörper B', 'Hackenschmidt · Hip Thrust', [mk('hack', 3), mk('securl', 3), mk('hipthrust', 3), mk('abductor', 2), mk('seatedcalf', 3), mk('cablecrunch', 2)])
+  ]},
+  m5: { freq: 5, name: 'Push/Pull/Beine + Ober/Unter', desc: 'Drücken, Ziehen, Beine, dann Ober- und Unterkörper', days: [
+    day('A', 'Push', 'Brust · Schultern · Trizeps', [mk('chestpress', 3), mk('inclinechestpress', 3), mk('shoulderpress', 3), mk('latraisem', 3), mk('pushdown', 3), mk('ohtri', 2)]),
+    day('B', 'Pull', 'Rücken · Bizeps', [mk('latpd', 3), mk('csrow', 3), mk('seatedrowm', 3), mk('reversefly', 3), mk('curlm', 3), mk('preacher', 2)]),
+    day('C', 'Beine', 'Beinpresse · Beinbeuger', [mk('legpress', 3), mk('lycurl', 3), mk('legext', 3), mk('hipthrust', 3), mk('calf', 3)]),
+    day('D', 'Oberkörper', 'Butterfly · Latzug eng', [mk('pecdeck', 3), mk('latpdclose', 3), mk('cablerow', 3), mk('cablelatraise', 3), mk('cablecurl', 2), mk('triextm', 2)]),
+    day('E', 'Unterkörper', 'Hackenschmidt · Waden', [mk('hack', 3), mk('securl', 3), mk('abductor', 2), mk('seatedcalf', 3), mk('crunchm', 3)])
+  ]},
+  m6: { freq: 6, name: 'Push/Pull/Beine ×2', desc: 'Jede Muskelgruppe zweimal pro Woche', days: [
+    day('A', 'Push A', 'Brustpresse · Schulterpresse', [mk('chestpress', 3), mk('shoulderpress', 3), mk('inclinechestpress', 2), mk('latraisem', 3), mk('pushdown', 3)]),
+    day('B', 'Pull A', 'Latzug · Rudern', [mk('latpd', 3), mk('csrow', 3), mk('reversefly', 3), mk('curlm', 3), mk('backext', 2)]),
+    day('C', 'Beine A', 'Beinpresse · Beinbeuger', [mk('legpress', 3), mk('lycurl', 3), mk('legext', 3), mk('calf', 3), mk('crunchm', 2)]),
+    day('D', 'Push B', 'Schräge Presse · Butterfly', [mk('inclinechestpress', 3), mk('pecdeck', 3), mk('shoulderpress', 2), mk('cablelatraise', 3), mk('triextm', 3)]),
+    day('E', 'Pull B', 'Latzug eng · Kabelrudern', [mk('latpdclose', 3), mk('lowrowm', 3), mk('cablerow', 3), mk('facepull', 3), mk('cablecurl', 3)]),
+    day('F', 'Beine B', 'Hackenschmidt · Hip Thrust', [mk('hack', 3), mk('securl', 3), mk('hipthrust', 3), mk('glutekick', 2), mk('seatedcalf', 3), mk('cablecrunch', 2)])
+  ]},
+  freihantel: { freq: 3, name: 'Freihantel-Klassiker', desc: '3 Ganzkörper-Tage mit Lang- und Kurzhantel', days: [
     { id: 'A', name: 'Tag A', focus: 'Kniebeuge · Bankdrücken', exercises: [mk('squat', 3), mk('bench', 3), mk('csrow', 3), mk('lycurl', 3), mk('latraise', 3), mk('ezcurl', 2), mk('pushdown', 2)] },
     { id: 'B', name: 'Tag B', focus: 'Rumänisches Kreuzheben · Schrägbank', exercises: [mk('rdl', 3), mk('inclinedb', 3), mk('latpd', 3), mk('legpress', 3), mk('dbpress', 2), mk('latraise', 2), mk('hammer', 2), mk('calf', 3)] },
     { id: 'C', name: 'Tag C', focus: 'Hackenschmidt · Klimmzüge', exercises: [mk('hack', 3), mk('pullup', 3), mk('dips', 3), mk('cablerow', 3), mk('securl', 2), mk('facepull', 2), mk('ohtri', 2), mk('calf', 2)] }
   ]}
 };
-const DEFAULT_SETTINGS = () => ({ plan: clone(TEMPLATES.maschinen.days), nextDay: 'A',
+const perWeek = () => (S.settings && S.settings.perWeek) || (S.settings ? S.settings.plan.length : 3);
+const DEFAULT_SETTINGS = () => ({ plan: clone(TEMPLATES.maschinen.days), nextDay: 'A', perWeek: 3,
   goals: { kcal: 2800, p: 160, c: 330, f: 85 },
   body: { weight: 80, height: 180, age: 25, sex: 'm', activity: 1.55, goal: 300 } });
 
@@ -249,7 +305,7 @@ let loginBusy = false;
 function viewLogin() {
   return `<section class="login card">
     <div class="eyebrow">Willkommen</div>
-    <h1>Hantel &amp; Teller</h1>
+    <h1>GymLog</h1>
     <p style="margin:0" class="muted">Melde dich an, damit Training und Ernährung auf Handy und PC gleich sind und Erinnerungen ankommen.</p>
     ${loadError ? `<div class="note err">${esc(loadError)}</div>` : ''}
     ${user ? `<p class="small" style="margin:0">Angemeldet als <b>${esc(user.email || user.displayName || '')}</b>.</p>
@@ -298,7 +354,7 @@ function viewTraining() {
   if (draft) return viewWorkout();
   const day = planDay(chosenDay || S.settings.nextDay);
   const wc = weekCount();
-  const target = S.settings.plan.length;
+  const target = perWeek();
   const lastW = Object.values(S.workouts).sort((a, b) => b.date.localeCompare(a.date))[0];
   return `
   <section class="card hero-next">
@@ -752,7 +808,7 @@ function viewHistory() {
   ws.forEach(w => w.exercises.forEach(e => exNames[e.exId] = exNames[e.exId] || e.name));
   const withData = Object.keys(exNames).filter(id => exHistory(id).length);
   if (!chartEx || !withData.includes(chartEx)) chartEx = withData[0] || null;
-  const target = S.settings.plan.length;
+  const target = perWeek();
   const now = new Date(); const mon0 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7);
   const weeks = Array.from({ length: 8 }, (_, i) => { const s = new Date(mon0.getTime() - (7 - i) * 7 * 864e5), e = new Date(s.getTime() + 7 * 864e5); return ws.filter(w => { const d = new Date(w.date); return d >= s && d < e; }).length; });
   const month = ws.filter(w => new Date(w.date) > new Date(Date.now() - 30 * 864e5));
@@ -799,14 +855,14 @@ function drawExChart() {
 }
 
 /* ---------- Plan view ---------- */
-let planEdit = null;
+let planEdit = null, planEditFreq = null;
 function viewPlan() {
   const P = planEdit || S.settings.plan;
   return `
   <section class="card">
     <div class="eyebrow">Dein Plan</div>
-    <h2 style="font-size:30px">Ganzkörper, ${P.length}× pro Woche</h2>
-    <p style="margin:0">Die Tage im Wechsel, z. B. Mo, Mi, Fr. Jeder Muskel bekommt 2–3 Reize pro Woche, rund 20 harte Sätze pro Einheit. Mit Aufwärmen bist du in etwa 70 Minuten durch.</p>
+    <h2 style="font-size:30px">${perWeek()}× pro Woche · ${P.length} ${P.length === 1 ? 'Trainingstag' : 'Trainingstage'} im Wechsel</h2>
+    <p style="margin:0">Du trainierst die Tage einfach der Reihe nach, egal an welchem Wochentag. Die App merkt sich, welcher als Nächstes dran ist. Für Muskelaufbau sollte jeder Muskel mindestens zweimal pro Woche drankommen.</p>
     <ol class="principles small">
       <li><b>Aufwärmen</b> 5 Min locker Cardio, dann 2–3 Aufwärmsätze bei der ersten Übung (z. B. 50 %, 70 %, 85 % des Arbeitsgewichts).</li>
       <li><b>Intensität:</b> Arbeitssätze mit 1–2 Wiederholungen Reserve beenden. Bei Isolationsübungen darf der letzte Satz bis kurz vor Versagen gehen.</li>
@@ -821,8 +877,12 @@ function viewPlan() {
     <div class="eyebrow">Plan zusammenstellen</div>
     <p style="margin:0" class="small">Tippe auf eine Übung, um sie zu tauschen, oder füge neue aus der Bibliothek hinzu. Dort filterst du nach Muskelgruppe und Gerät. Unten siehst du live, wie viele Sätze jeder Muskel pro Woche bekommt. „+kg“ ist der Gewichtssprung, wenn du die Obergrenze schaffst. Der Verlauf einer Übung bleibt beim Umstellen erhalten.</p>
     <div class="eyebrow">Vorlage laden</div>
-    <div class="row"><button class="btn grow" data-act="pe-tpl" data-v="maschinen">Maschinen-Fokus</button><button class="btn grow" data-act="pe-tpl" data-v="freihantel">Freihantel-Klassiker</button></div>
-  </section>` : `<section class="card"><button class="btn primary big block" data-act="pe-start" ${draft ? 'disabled' : ''}>Plan zusammenstellen</button>${draft ? '<p class="small muted" style="margin:0">Während eines laufenden Trainings ist der Plan gesperrt.</p>' : ''}</section>`}
+    <ul class="flist">${Object.entries(TEMPLATES).sort((a, b) => (a[1].freq !== perWeek()) - (b[1].freq !== perWeek()) || a[1].freq - b[1].freq).map(([k, t]) => `<li data-act="pe-tpl" data-v="${k}"><div class="grow"><div class="nm">${esc(t.name)}</div><div class="meta">${esc(t.desc)}</div></div><span class="chip ${t.freq === perWeek() ? 'acc' : 'new'}">${t.freq}× / Woche</span></li>`).join('')}</ul>
+  </section>` : `<section class="card">
+    <div class="eyebrow">Wie oft trainierst du pro Woche?</div>
+    <div class="seg" role="group" aria-label="Trainings pro Woche">${[2, 3, 4, 5, 6].map(n => `<button data-act="freq" data-v="${n}" aria-pressed="${perWeek() === n}">${n}×</button>`).join('')}</div>
+    ${freqHint()}
+    <button class="btn primary big block" data-act="pe-start" ${draft ? 'disabled' : ''}>Plan zusammenstellen</button>${draft ? '<p class="small muted" style="margin:0">Während eines laufenden Trainings ist der Plan gesperrt.</p>' : ''}</section>`}
   ${P.map((d, di) => `
   <section class="card">
     ${planEdit ? `<div class="grid2"><label class="f"><span>Name</span><input id="pd-${di}-name" data-dd="${di}" data-dk="name" type="text" value="${esc(d.name)}"></label><label class="f"><span>Schwerpunkt</span><input id="pd-${di}-focus" data-dd="${di}" data-dk="focus" type="text" value="${esc(d.focus || '')}"></label></div>`
@@ -840,10 +900,18 @@ function viewPlan() {
   ${planEdit ? `<section class="card" style="position:sticky;bottom:calc(72px + env(safe-area-inset-bottom,0px));z-index:5;box-shadow:var(--shadow)">
       <div class="row"><button class="btn primary grow" data-act="pe-save">Plan speichern</button><button class="btn grow" data-act="pe-cancel">Abbrechen</button></div></section>` : ''}`;
 }
+function freqHint() {
+  const n = perWeek(), days = S.settings.plan.length;
+  if (n === days) return '';
+  const fit = Object.entries(TEMPLATES).find(([, t]) => t.freq === n);
+  return `<div class="note small">Dein Plan hat ${days} Trainingstage, du gehst ${n}× pro Woche. Das funktioniert, die Tage laufen einfach reihum weiter.${fit ? ` Besser passt aber „${esc(fit[1].name)}“ (${esc(fit[1].desc)}).` : ''}</div>
+    ${fit ? `<button class="btn" data-act="pe-tpl-view" data-v="${fit[0]}">„${esc(fit[1].name)}“ ansehen</button>` : ''}`;
+}
 const SMALL_MUSCLES = ['Bizeps', 'Trizeps', 'Waden', 'Bauch'];
 function volumeCard(P) {
   const m = {}; MUSCLES.forEach(x => m[x] = 0);
-  P.forEach(d => d.exercises.forEach(e => { const k = exMuscle(e); m[k] = (m[k] || 0) + num(e.sets); }));
+  const factor = P.length ? perWeek() / P.length : 1;
+  P.forEach(d => d.exercises.forEach(e => { const k = exMuscle(e); m[k] = (m[k] || 0) + num(e.sets) * factor; }));
   const max = Math.max(22, ...Object.values(m));
   const status = (k, v) => { const small = SMALL_MUSCLES.includes(k), lo = small ? 4 : 8, hi = small ? 16 : 22;
     if (!v) return k === 'Bauch' ? ['new', 'optional'] : ['down', 'fehlt'];
@@ -851,7 +919,7 @@ function volumeCard(P) {
   return `<section class="card">
     <div class="eyebrow">Sätze pro Muskel und Woche</div>
     <div class="vol">${Object.entries(m).map(([k, v]) => { const [c, l] = status(k, v); return `<span class="small">${esc(k)}</span><div class="bar"><i style="width:${v / max * 100}%"></i></div><b class="num small">${fmt(v)}</b><span class="chip ${c}">${l}</span>`; }).join('')}</div>
-    <p class="small muted" style="margin:0">Für Muskelaufbau sind etwa 10–20 harte Sätze pro Muskel und Woche ein guter Bereich. Bizeps, Trizeps und hintere Schulter arbeiten bei Zug- und Druckübungen mit, da reichen weniger direkte Sätze. Gezählt wird nur der Hauptmuskel jeder Übung.</p>
+    <p class="small muted" style="margin:0">Gerechnet mit ${perWeek()} Trainings pro Woche. Für Muskelaufbau sind etwa 10–20 harte Sätze pro Muskel und Woche ein guter Bereich. Bizeps, Trizeps und hintere Schulter arbeiten bei Zug- und Druckübungen mit, da reichen weniger direkte Sätze. Gezählt wird nur der Hauptmuskel jeder Übung.</p>
   </section>`;
 }
 
@@ -917,8 +985,13 @@ function pushState() {
 }
 function sheetSettings() {
   const st = Store.mode === 'cloud' ? pushState() : 'local';
-  const c = pushCfg;
-  return `<div class="sheet-head"><h2>Konto &amp; Erinnerungen</h2><button class="iconbtn" data-act="sheet-close" aria-label="Schließen">×</button></div>
+  const c = pushCfg, t = currentTheme();
+  return `<div class="sheet-head"><h2>Einstellungen</h2><button class="iconbtn" data-act="sheet-close" aria-label="Schließen">×</button></div>
+    <div class="card">
+      <div class="eyebrow">Design</div>
+      <div class="swatches" role="group" aria-label="Farbe">${Object.entries(THEMES).map(([k, v]) => `<button class="swatch" data-act="theme-accent" data-v="${k}" aria-pressed="${t.accent === k}"><i style="background:${v[1]}"></i>${v[0]}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Helligkeit">${MODES.map(([k, n]) => `<button data-act="theme-mode" data-v="${k}" aria-pressed="${t.mode === k}">${n}</button>`).join('')}</div>
+    </div>
     <div class="card">
       <div class="eyebrow">Konto</div>
       ${Store.mode === 'cloud' ? `<p style="margin:0">Angemeldet als <b>${esc(user && (user.email || user.displayName) || '')}</b>. Deine Daten sind auf allen Geräten gleich, auf denen du dich so anmeldest.</p>
@@ -979,7 +1052,7 @@ async function disablePush() {
 }
 async function testPush() {
   try { const reg = await navigator.serviceWorker.ready;
-    await reg.showNotification('Hantel & Teller', { body: 'So sehen deine Erinnerungen aus. 💪', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'test' });
+    await reg.showNotification('GymLog', { body: 'So sehen deine Erinnerungen aus. 💪', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'test' });
   } catch { toast('Test fehlgeschlagen. Sind Benachrichtigungen erlaubt?'); }
 }
 
@@ -1012,6 +1085,8 @@ document.addEventListener('click', e => {
     case 'local-mode': appMode = 'local'; LS.set('ht-mode', 'local'); Store.initLocal(); ready = true; render(); break;
     case 'to-login': appMode = 'cloud'; LS.del('ht-mode'); ready = !!user; closeSheet(); if (user) bootCloud(user); else render(); break;
     case 'settings': openSettings(); break;
+    case 'theme-accent': setTheme({ accent: ds.v }); renderSheet(); break;
+    case 'theme-mode': setTheme({ mode: ds.v }); renderSheet(); break;
     case 'logout': closeSheet(); pushCfg = null; loadError = ''; signOut(auth); break;
     case 'retry-load': if (user) { loadError = ''; render(); bootCloud(user); } break;
     case 'push-on': enablePush(); break;
@@ -1049,8 +1124,10 @@ document.addEventListener('click', e => {
     case 'wo-del-yes': Store.del('workouts', ds.id); delConfirm = null; render(); toast('Training gelöscht'); break;
     /* plan */
     case 'pe-start': planEdit = clone(S.settings.plan); render(); break;
-    case 'pe-cancel': planEdit = null; render(); break;
-    case 'pe-tpl': planEdit = clone(TEMPLATES[ds.v].days); render(); toast(`Vorlage „${TEMPLATES[ds.v].name}“ geladen. Speichern nicht vergessen.`); break;
+    case 'pe-cancel': planEdit = null; planEditFreq = null; render(); break;
+    case 'pe-tpl': planEdit = clone(TEMPLATES[ds.v].days); planEditFreq = TEMPLATES[ds.v].freq; render(); toast(`Vorlage „${TEMPLATES[ds.v].name}“ geladen. Speichern nicht vergessen.`); break;
+    case 'pe-tpl-view': planEdit = clone(TEMPLATES[ds.v].days); planEditFreq = TEMPLATES[ds.v].freq; render(); scrollTo(0, 0); toast(`Vorschau „${TEMPLATES[ds.v].name}“. Mit „Plan speichern“ übernehmen.`); break;
+    case 'freq': S.settings.perWeek = +ds.v; Store.saveSettings(); render(); break;
     case 'pe-rm': planEdit[+ds.pd].exercises.splice(+ds.pi, 1); render(); break;
     case 'pe-up': case 'pe-down': { const xs = planEdit[+ds.pd].exercises, i = +ds.pi, j = a === 'pe-up' ? i - 1 : i + 1; if (j < 0 || j >= xs.length) break; [xs[i], xs[j]] = [xs[j], xs[i]]; render(); break; }
     case 'pe-add': openLib('add', +ds.pd); break;
@@ -1063,7 +1140,8 @@ document.addEventListener('click', e => {
         x.max = Math.max(x.min, Math.round(num(x.max))); x.inc = num(x.inc) > 0 ? r2(num(x.inc)) : 2.5; x.rest = Math.max(15, Math.round(num(x.rest)));
       } }
       S.settings.plan = planEdit; if (!planEdit.some(d => d.id === S.settings.nextDay)) S.settings.nextDay = planEdit[0].id;
-      planEdit = null; Store.saveSettings(); render(); toast('Plan gespeichert'); break;
+      if (planEditFreq) S.settings.perWeek = planEditFreq;
+      planEdit = null; planEditFreq = null; Store.saveSettings(); render(); toast('Plan gespeichert'); break;
     }
     case 'lib-muscle': lib.muscle = ds.v; renderSheet(); break;
     case 'lib-equip': lib.equip = ds.v; renderSheet(); break;
@@ -1159,7 +1237,7 @@ document.addEventListener('keydown', e => {
 /* ---------- boot ---------- */
 const hideBoot = () => { $('#boot').hidden = true; };
 async function bootCloud(u) {
-  try { await Store.initCloud(u.uid); ready = true; loadError = ''; }
+  try { await Store.initCloud(u.uid); ready = true; loadError = ''; if (S.settings.theme) LS.set('ht-theme', S.settings.theme); applyTheme(); }
   catch (e) {
     console.error(e); ready = false;
     loadError = e && e.code === 'permission-denied' ? 'Die Datenbank verweigert den Zugriff. Sind die Firestore-Regeln eingetragen? (siehe Anleitung)' : 'Deine Daten konnten nicht geladen werden. Prüf die Internetverbindung und lade neu.';
@@ -1168,7 +1246,8 @@ async function bootCloud(u) {
   if (draft) keepAwake();
   render(); hideBoot();
 }
-if (appMode === 'local') { Store.initLocal(); ready = true; render(); hideBoot(); }
+applyTheme();
+if (appMode === 'local') { Store.initLocal(); ready = true; applyTheme(); render(); hideBoot(); }
 onAuthStateChanged(auth, u => {
   user = u;
   if (appMode === 'local') return;
