@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hantel &amp; Teller</title>
+<meta name="description" content="Trainingsplan mit automatischer Progression und Kalorientracker.">
+<meta name="theme-color" content="#0D1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hantel &amp; Teller">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="boot">Lade dein Logbuch …</div>
+
+<header class="top"><div class="wrap">
+  <div class="brand"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="3" y="10" width="4" height="12" rx="1.5" fill="var(--accent)"/><rect x="7.5" y="7" width="4" height="18" rx="1.5" fill="var(--accent)"/><rect x="11.5" y="14.5" width="9" height="3" rx="1" fill="var(--fg)"/><rect x="20.5" y="7" width="4" height="18" rx="1.5" fill="var(--accent)"/><rect x="25" y="10" width="4" height="12" rx="1.5" fill="var(--accent)"/></svg>Hantel &amp; Teller</div>
+  <div class="ctx" id="ctx"></div>
+  <button class="iconbtn sm authonly" data-act="settings" aria-label="Konto und Erinnerungen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></button>
+</div></header>
+
+<main><div class="wrap" id="view"></div></main>
+
+<div id="timerbar" hidden></div>
+
+<nav class="tabs authonly" aria-label="Bereiche"><div class="in">
+  <a href="#training" data-tab="training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 7v10M3.5 9.5v5M18 7v10M20.5 9.5v5M6 12h12"/></svg>Training</a>
+  <a href="#essen" data-tab="essen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/></svg>Ernährung</a>
+  <a href="#verlauf" data-tab="verlauf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M5 15l4-4 3 3 6-7"/></svg>Verlauf</a>
+  <a href="#plan" data-tab="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/></svg>Plan</a>
+</div></nav>
+
+<div id="sheet" hidden><div class="bd" data-act="sheet-close"></div><div class="panel" role="dialog" aria-modal="true" id="sheetBody"></div></div>
+<div id="toast" hidden></div>
+
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js" defer></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
