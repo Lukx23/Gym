@@ -859,20 +859,6 @@ let planEdit = null, planEditFreq = null;
 function viewPlan() {
   const P = planEdit || S.settings.plan;
   return `
-  <section class="card">
-    <div class="eyebrow">Dein Plan</div>
-    <h2 style="font-size:30px">${perWeek()}× pro Woche · ${P.length} ${P.length === 1 ? 'Trainingstag' : 'Trainingstage'} im Wechsel</h2>
-    <p style="margin:0">Du trainierst die Tage einfach der Reihe nach, egal an welchem Wochentag. Die App merkt sich, welcher als Nächstes dran ist. Für Muskelaufbau sollte jeder Muskel mindestens zweimal pro Woche drankommen.</p>
-    <ol class="principles small">
-      <li><b>Aufwärmen</b> 5 Min locker Cardio, dann 2–3 Aufwärmsätze bei der ersten Übung (z. B. 50 %, 70 %, 85 % des Arbeitsgewichts).</li>
-      <li><b>Intensität:</b> Arbeitssätze mit 1–2 Wiederholungen Reserve beenden. Bei Isolationsübungen darf der letzte Satz bis kurz vor Versagen gehen.</li>
-      <li><b>Pausen:</b> Grundübungen 2–3 Min, Isolation 60–90 s. Der Timer startet automatisch beim Abhaken.</li>
-      <li><b>Progression:</b> doppelte Progression. Erst Wiederholungen bis zur Obergrenze steigern, dann Gewicht. Die App rechnet das für dich aus.</li>
-      <li><b>Maschinen:</b> Sitz und Polster jedes Mal gleich einstellen, sonst sind die Gewichte nicht vergleichbar.</li>
-      <li><b>Deload</b> alle 8–10 Wochen oder wenn alles stagniert: eine Woche mit halben Sätzen und ~10 % weniger Gewicht.</li>
-      <li><b>Drumherum:</b> 1,8–2,2 g Eiweiß pro kg, leichter Kalorienüberschuss, 7–9 h Schlaf.</li>
-    </ol>
-  </section>
   ${planEdit ? `<section class="card">
     <div class="eyebrow">Plan zusammenstellen</div>
     <p style="margin:0" class="small">Tippe auf eine Übung, um sie zu tauschen, oder füge neue aus der Bibliothek hinzu. Dort filterst du nach Muskelgruppe und Gerät. Unten siehst du live, wie viele Sätze jeder Muskel pro Woche bekommt. „+kg“ ist der Gewichtssprung, wenn du die Obergrenze schaffst. Der Verlauf einer Übung bleibt beim Umstellen erhalten.</p>
