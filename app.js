@@ -203,26 +203,27 @@ const BASE_FOODS = [
 ].reduce((m, [id, name, unit, kcal, p, c, f, serving]) => (m['base-' + id] = { id: 'base-' + id, name, unit, kcal, p, c, f, serving, base: true }, m), {});
 
 /* ---------- state + storage ---------- */
-const S = { settings: null, workouts: {}, foods: {}, meals: {}, days: {} };
+const S = { settings: null, workouts: {}, foods: {}, meals: {}, days: {}, runs: {} };
 let draft = LS.get('ht-draft');
 let appMode = LS.get('ht-mode') === 'local' ? 'local' : 'cloud';
 let user = null, ready = false, loadError = '';
 
 const Store = {
   mode: 'local', uid: null,
-  reset() { S.settings = null; for (const k of ['workouts', 'foods', 'meals', 'days']) S[k] = {}; },
+  reset() { S.settings = null; for (const k of ['workouts', 'foods', 'meals', 'days', 'runs']) S[k] = {}; },
   async initCloud(uid) {
     this.reset(); this.mode = 'cloud'; this.uid = uid;
     const base = doc(fdb, 'users', uid);
-    const [prof, w, f, m, d] = await Promise.all([
+    const [prof, w, f, m, d, rn] = await Promise.all([
       getDoc(base),
       getDocs(query(collection(base, 'workouts'), orderBy('date', 'desc'), limit(500))),
       getDocs(collection(base, 'foods')),
       getDocs(collection(base, 'meals')),
-      getDocs(query(collection(base, 'days'), orderBy('date', 'desc'), limit(200)))
+      getDocs(query(collection(base, 'days'), orderBy('date', 'desc'), limit(200))),
+      getDocs(query(collection(base, 'runs'), orderBy('date', 'desc'), limit(1000)))
     ]);
     S.settings = prof.exists() && prof.data().settings ? clone(prof.data().settings) : null;
-    for (const [coll, snap] of [['workouts', w], ['foods', f], ['meals', m], ['days', d]])
+    for (const [coll, snap] of [['workouts', w], ['foods', f], ['meals', m], ['days', d], ['runs', rn]])
       snap.forEach(x => { S[coll][x.id] = x.data(); });
     if (!S.settings) { S.settings = DEFAULT_SETTINGS(); this.saveSettings(); }
   },
@@ -230,7 +231,7 @@ const Store = {
     this.reset(); this.mode = 'local'; this.uid = null;
     const L = LS.get('ht-data') || {};
     S.settings = L.settings || DEFAULT_SETTINGS();
-    for (const k of ['workouts', 'foods', 'meals', 'days']) S[k] = L[k] || {};
+    for (const k of ['workouts', 'foods', 'meals', 'days', 'runs']) S[k] = L[k] || {};
     this.saveLocal();
   },
   saveLocal() { LS.set('ht-data', S); },
@@ -292,7 +293,7 @@ function suggest(ex) {
 }
 
 /* ---------- routing ---------- */
-const TABS = ['training', 'essen', 'verlauf', 'plan'];
+const TABS = ['training', 'laufen', 'essen', 'verlauf', 'plan'];
 const tab = () => { const h = location.hash.slice(1); return TABS.includes(h) ? h : 'training'; };
 function render() {
   document.body.classList.toggle('noauth', !ready);
@@ -300,7 +301,7 @@ function render() {
   if (!ready) { v.innerHTML = viewLogin(); $('#ctx').textContent = ''; return; }
   const t = tab();
   document.querySelectorAll('nav.tabs a').forEach(a => a.dataset.tab === t ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  v.innerHTML = t === 'training' ? viewTraining() : t === 'essen' ? viewFood() : t === 'verlauf' ? viewHistory() : viewPlan();
+  v.innerHTML = t === 'training' ? viewTraining() : t === 'laufen' ? viewRuns() : t === 'essen' ? viewFood() : t === 'verlauf' ? viewHistory() : viewPlan();
   $('#ctx').textContent = Store.mode === 'cloud' ? '' : 'Nur auf diesem Gerät';
   if (t === 'verlauf') drawExChart();
 }
@@ -1026,6 +1027,166 @@ function drawExChart() {
   <p class="small muted" style="margin:0">Geschätztes 1RM jetzt <b style="color:var(--fg)">${fmt(last.v, 1)} kg</b> (bester Satz ${fmt(num(last.best.w), 2)} kg × ${num(last.best.r)})${pts.length > 1 ? `, ${last.v >= first.v ? '+' : ''}${fmt(last.v - first.v, 1)} kg seit ${first.d.split('-').reverse().join('.')}` : ''}.</p>`;
 }
 
+/* ---------- Running ---------- */
+const durStr = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${z2(m)}:${z2(x)}` : `${m}:${z2(x)}`; };
+const paceOf = r => r.sec / r.km;
+const runsSorted = () => Object.values(S.runs).sort((a, b) => b.date.localeCompare(a.date) || (b.t || 0) - (a.t || 0));
+const weekStartOf = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };
+let runDel = null, runDraft = null;
+function viewRuns() {
+  const rs = runsSorted(), now = new Date(), ws = weekStartOf(now), ms = new Date(now.getFullYear(), now.getMonth(), 1);
+  const sumKm = a => a.reduce((s, r) => s + r.km, 0);
+  const wk = rs.filter(r => parseKey(r.date) >= ws), mo = rs.filter(r => parseKey(r.date) >= ms);
+  const best = (list, better) => list.reduce((b, r) => !b || better(r, b) ? r : b, null);
+  const longest = best(rs, (a, b) => a.km > b.km);
+  const fastest = best(rs.filter(r => r.km >= 3), (a, b) => paceOf(a) < paceOf(b));
+  const best5 = best(rs.filter(r => r.km >= 5), (a, b) => paceOf(a) < paceOf(b));
+  const best10 = best(rs.filter(r => r.km >= 10), (a, b) => paceOf(a) < paceOf(b));
+  const kg = num(S.settings.body && S.settings.body.weight) || 75;
+  return `
+  <section class="card hero-next">
+    <div class="eyebrow">Laufen</div>
+    <div class="stats"><div class="stat"><b>${fmt(sumKm(wk), 1)}</b><span class="small">km diese Woche</span></div>
+      <div class="stat"><b>${fmt(sumKm(mo), 1)}</b><span class="small">km im ${now.toLocaleString('de-DE', { month: 'long' })}</span></div>
+      <div class="stat"><b>${rs.length}</b><span class="small">Läufe gesamt</span></div></div>
+    <button class="btn big block" data-act="run-add">+ Lauf eintragen</button>
+  </section>
+  ${rs.length ? `
+  <section class="card"><div class="eyebrow">Kilometer pro Woche</div>${runWeekChart(rs)}</section>
+  <section class="card"><div class="eyebrow">Tempo-Entwicklung</div>${runPaceChart(rs)}
+    <p class="small muted" style="margin:0">Minuten pro Kilometer, oben = schneller. Die Linie zeigt den Schnitt der letzten 5 Läufe.</p></section>
+  <section class="card"><div class="eyebrow">Bestleistungen</div>
+    <div class="stats"><div class="stat"><b>${fmt(longest.km, 1)} km</b><span class="small muted">längster Lauf</span></div>
+      <div class="stat"><b>${fastest ? durStr(paceOf(fastest)) : '–'}</b><span class="small muted">beste Pace /km (ab 3 km)</span></div>
+      <div class="stat"><b>${best5 ? durStr(paceOf(best5) * 5) : '–'}</b><span class="small muted">5 km (hochgerechnet)</span></div></div>
+    ${best10 ? `<p class="small muted" style="margin:0">10 km hochgerechnet: <b style="color:var(--fg)">${durStr(paceOf(best10) * 10)}</b></p>` : ''}
+  </section>
+  <section class="card"><h3 style="font-size:20px">Läufe</h3>
+    <ul class="entries">${rs.slice(0, 80).map(r => `<li data-act="run-edit" data-id="${esc(r.id)}"><div class="grow"><div class="nm">${fmt(r.km, 2)} km · ${durStr(r.sec)}</div>
+      <div class="small muted">${dateLabel(r.date)}, ${r.date.split('-').reverse().join('.')} · ${durStr(paceOf(r))} /km · ≈ ${fmt(kg * r.km)} kcal${r.note ? ' · ' + esc(r.note) : ''}</div></div>
+      ${runDel === r.id ? `<button class="btn danger" data-act="run-del-yes" data-id="${esc(r.id)}">Löschen</button><button class="btn" data-act="run-del-no">Nein</button>` : `<button class="iconbtn sm" data-act="run-del" data-id="${esc(r.id)}" aria-label="Lauf löschen">×</button>`}</li>`).join('')}</ul>
+  </section>` : `<section class="card"><p style="margin:0">Trag deinen ersten Lauf ein: von Hand, per <b>Screenshot</b> aus deiner Lauf-App (z. B. adidas Running) oder als <b>GPX-Datei</b>. Danach siehst du hier deine Kilometer pro Woche, deine Tempo-Kurve und deine Bestzeiten.</p></section>`}`;
+}
+function runWeekChart(rs) {
+  const W = 600, H = 170, pad = 26, n = 12, ws0 = weekStartOf(new Date());
+  const weeks = Array.from({ length: n }, (_, i) => { const s = new Date(ws0); s.setDate(s.getDate() - (n - 1 - i) * 7); const e = new Date(s); e.setDate(e.getDate() + 7);
+    return { s, km: rs.filter(r => { const d = parseKey(r.date); return d >= s && d < e; }).reduce((a, r) => a + r.km, 0) }; });
+  const max = Math.max(5, ...weeks.map(w => w.km)) * 1.15, step = (W - 20) / n, bw = step * 0.62;
+  const y = v => H - pad - v / max * (H - pad - 14);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kilometer pro Woche, letzte 12 Wochen">
+    ${weeks.map((w, i) => { const x = 10 + i * step + (step - bw) / 2; return `<rect class="b" x="${x}" y="${y(w.km)}" width="${bw}" height="${Math.max(0, H - pad - y(w.km))}" rx="5" style="opacity:${i === n - 1 ? 1 : .7}"/>
+      ${w.km ? `<text x="${x + bw / 2}" y="${y(w.km) - 5}" text-anchor="middle">${fmt(w.km, 1)}</text>` : ''}
+      ${i % 3 === 0 || i === n - 1 ? `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${i === n - 1 ? 'jetzt' : z2(w.s.getDate()) + '.' + z2(w.s.getMonth() + 1)}</text>` : ''}`; }).join('')}
+  </svg>`;
+}
+function runPaceChart(rs) {
+  const pts = rs.slice(0, 24).reverse().map(r => ({ d: r.date, v: paceOf(r) }));
+  if (pts.length < 2) return '<p class="empty">Ab zwei Läufen siehst du hier, wie sich dein Tempo entwickelt.</p>';
+  const W = 600, H = 200, L = 46, R = 14, T = 14, B = 28;
+  let lo = Math.min(...pts.map(p => p.v)), hi = Math.max(...pts.map(p => p.v)); if (hi - lo < 30) { lo -= 15; hi += 15; }
+  const pv = (hi - lo) * 0.1; lo -= pv; hi += pv;
+  const x = i => L + i * (W - L - R) / (pts.length - 1), y = v => T + (v - lo) / (hi - lo) * (H - T - B);
+  const avg = pts.map((p, i) => { const s = pts.slice(Math.max(0, i - 4), i + 1); return s.reduce((a, q) => a + q.v, 0) / s.length; });
+  const line = avg.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+  const ticks = [lo + pv, (lo + hi) / 2, hi - pv];
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tempo pro Lauf">
+    ${ticks.map(t => `<line class="gl" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${durStr(t)}</text>`).join('')}
+    <path class="ln" d="${line}"/>
+    ${pts.map((p, i) => `<circle class="dot" cx="${x(i)}" cy="${y(p.v)}" r="${i === pts.length - 1 ? 5 : 3}" style="opacity:${i === pts.length - 1 ? 1 : .55}"/>`).join('')}
+    <text x="${x(0)}" y="${H - 8}" text-anchor="start">${pts[0].d.split('-').reverse().slice(0, 2).join('.')}</text>
+    <text x="${x(pts.length - 1)}" y="${H - 8}" text-anchor="end">${pts[pts.length - 1].d.split('-').reverse().slice(0, 2).join('.')}</text>
+  </svg>`;
+}
+function openRun(r) {
+  runDraft = r ? { id: r.id, date: r.date, km: String(r.km).replace('.', ','), h: String(Math.floor(r.sec / 3600) || ''), m: String(Math.floor(r.sec % 3600 / 60)), s: String(Math.round(r.sec % 60)), note: r.note || '', src: r.src || 'hand' }
+    : { id: null, date: dkey(), km: '', h: '', m: '', s: '', note: '', src: 'hand' };
+  openSheet(sheetRun);
+}
+const runSecs = d => num(d.h) * 3600 + num(d.m) * 60 + num(d.s);
+function runPreview() { const d = runDraft, km = num(d.km), sec = runSecs(d); return km > 0 && sec > 0 ? `Pace ${durStr(sec / km)} /km · ${fmt(km / (sec / 3600), 1)} km/h` : 'Pace erscheint, sobald Strecke und Zeit da sind.'; }
+function sheetRun() {
+  const d = runDraft;
+  return `<div class="sheet-head"><h2>${d.id ? 'Lauf bearbeiten' : 'Lauf eintragen'}</h2><button class="iconbtn" data-act="sheet-close" aria-label="Schließen">×</button></div>
+    ${d.id ? '' : `<div class="row">
+      <label class="btn grow">${d.busy === 'shot' ? 'Lese Screenshot …' : '📷 Screenshot aus Lauf-App'}<input type="file" id="runShot" accept="image/*" ${d.busy ? 'disabled' : ''}></label>
+      <label class="btn grow">${d.busy === 'gpx' ? 'Lese Datei …' : '📍 GPX-/TCX-Datei'}<input type="file" id="runGpx" accept=".gpx,.tcx,application/gpx+xml,application/xml,text/xml" ${d.busy ? 'disabled' : ''}></label></div>
+      <p class="small muted" style="margin:-6px 0 0">Screenshot der Zusammenfassung nach dem Lauf, z. B. aus adidas Running, Strava oder Garmin. Die Werte werden ausgelesen, du prüfst und speicherst.</p>`}
+    ${d.hint ? `<div class="note">${esc(d.hint)}</div>` : ''}${d.err ? `<div class="note err">${esc(d.err)}</div>` : ''}
+    <div class="grid2"><label class="f"><span>Datum</span><input type="date" id="rf-date" data-rf="date" value="${esc(d.date)}" max="${dkey()}"></label>
+      <label class="f"><span>Strecke (km)</span><input id="rf-km" data-rf="km" inputmode="decimal" value="${esc(d.km)}" placeholder="z. B. 5,2"></label></div>
+    <div><div class="small muted" style="font-weight:600;margin-bottom:4px">Zeit</div>
+      <div class="grid4" style="grid-template-columns:repeat(3,1fr)"><label class="f"><span>Std.</span><input id="rf-h" data-rf="h" inputmode="numeric" value="${esc(d.h)}" placeholder="0"></label>
+      <label class="f"><span>Min.</span><input id="rf-m" data-rf="m" inputmode="numeric" value="${esc(d.m)}" placeholder="28"></label>
+      <label class="f"><span>Sek.</span><input id="rf-s" data-rf="s" inputmode="numeric" value="${esc(d.s)}" placeholder="45"></label></div></div>
+    <p class="small" id="rf-prev" style="margin:0">${runPreview()}</p>
+    <label class="f"><span>Notiz (optional)</span><input type="text" id="rf-note" data-rf="note" value="${esc(d.note)}" placeholder="z. B. Lauf mit Freundin, Intervalle"></label>
+    <button class="btn primary big block" data-act="run-save">Speichern</button>`;
+}
+function saveRun() {
+  const d = runDraft, km = num(d.km), sec = runSecs(d);
+  if (!(km > 0)) { toast('Bitte die Strecke eintragen.'); return; }
+  if (!(sec > 0)) { toast('Bitte die Zeit eintragen.'); return; }
+  if (sec / km < 120 || sec / km > 1800) { toast('Strecke und Zeit passen nicht zusammen. Bitte prüfen.'); return; }
+  const id = d.id || 'r' + rid();
+  Store.put('runs', id, { id, date: d.date || dkey(), km: r2(km), sec: Math.round(sec), note: d.note.trim().slice(0, 80), src: d.src, t: (S.runs[id] && S.runs[id].t) || Date.now() });
+  closeSheet(); render(); toast(`${fmt(km, 2)} km gespeichert`);
+}
+function fillRun(km, sec, date, note, src, hint) {
+  const d = runDraft;
+  if (km > 0) d.km = String(r2(km)).replace('.', ',');
+  if (sec > 0) { d.h = String(Math.floor(sec / 3600) || ''); d.m = String(Math.floor(sec % 3600 / 60)); d.s = String(Math.round(sec % 60)); }
+  if (date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= dkey()) d.date = date;
+  if (note && !d.note) d.note = String(note).slice(0, 80);
+  d.src = src; d.hint = hint; d.err = '';
+}
+async function readRunShot(file) {
+  const d = runDraft; d.busy = 'shot'; d.err = ''; d.hint = ''; renderSheet();
+  const prompt = `Das Bild ist ein Screenshot einer Lauf- oder Fitness-App (z. B. adidas Running, Strava, Garmin, Apple Fitness, Nike Run Club) mit der Zusammenfassung eines Laufs.
+Gib NUR JSON zurück: {"date": "YYYY-MM-DD"|null, "distance_km": number|null, "duration_sec": number|null, "title": string|null}
+Regeln: distance_km = Strecke in Kilometern (Meilen × 1,609). duration_sec = Gesamtdauer des Laufs in Sekunden, NICHT die Pace (z. B. "5:30 /km" ist eine Pace). Fehlt beim Datum das Jahr, nimm ${new Date().getFullYear()}. "Heute" = ${dkey()}. title = Name des Laufs, falls angezeigt. Nicht erkennbar = null.`;
+  try {
+    const res = await aiJSON([prompt, { inlineData: { data: await imageToBase64(file), mimeType: 'image/jpeg' } }], x => x && typeof x === 'object');
+    if (runDraft !== d) return;
+    d.busy = false;
+    if (!(+res.distance_km > 0) && !(+res.duration_sec > 0)) { d.err = 'Auf dem Screenshot wurden keine Laufdaten erkannt. Nimm die Zusammenfassung mit Strecke und Zeit.'; renderSheet(); return; }
+    fillRun(+res.distance_km, +res.duration_sec, res.date, res.title, 'screenshot', 'Aus dem Screenshot gelesen. Kurz prüfen, dann speichern.');
+  } catch (e) { if (runDraft !== d) return; d.busy = false; d.err = aiErrorText(e, 'Der Screenshot konnte nicht gelesen werden. Versuch es nochmal oder trag die Werte von Hand ein.'); console.error(e); }
+  renderSheet();
+}
+const hav = (a, b) => { const R = 6371, dLat = rad2(b[0] - a[0]), dLon = rad2(b[1] - a[1]); const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad2(a[0])) * Math.cos(rad2(b[0])) * Math.sin(dLon / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+const rad2 = d => d * Math.PI / 180;
+function parseTrack(text) {
+  const xml = new DOMParser().parseFromString(text, 'application/xml');
+  if (xml.getElementsByTagName('parsererror').length) throw new Error('xml');
+  const child = (el, name) => [...el.children].find(c => c.localName === name);
+  const laps = [...xml.getElementsByTagName('*')].filter(e => e.localName === 'Lap');
+  if (laps.length) { // TCX
+    let km = 0, sec = 0; for (const l of laps) { km += num((child(l, 'DistanceMeters') || {}).textContent) / 1000; sec += num((child(l, 'TotalTimeSeconds') || {}).textContent); }
+    const start = laps[0].getAttribute('StartTime');
+    return { km, sec, date: start ? dkey(new Date(start)) : null };
+  }
+  const pts = [...xml.getElementsByTagName('*')].filter(e => e.localName === 'trkpt' || e.localName === 'rtept');
+  if (pts.length < 2) throw new Error('nopoints');
+  let km = 0, prev = null; const times = [];
+  for (const p of pts) {
+    const c = [+p.getAttribute('lat'), +p.getAttribute('lon')];
+    if (prev && isFinite(c[0]) && isFinite(c[1])) km += hav(prev, c);
+    prev = c;
+    const t = child(p, 'time'); if (t) times.push(Date.parse(t.textContent));
+  }
+  const ok = times.filter(isFinite);
+  return { km, sec: ok.length > 1 ? (ok[ok.length - 1] - ok[0]) / 1000 : 0, date: ok.length ? dkey(new Date(ok[0])) : null };
+}
+async function readRunFile(file) {
+  const d = runDraft; d.busy = 'gpx'; d.err = ''; d.hint = ''; renderSheet();
+  try {
+    const t = parseTrack(await file.text());
+    d.busy = false;
+    fillRun(t.km, t.sec, t.date, '', 'gpx', t.sec ? 'Aus der Datei gelesen. Die Zeit ist die Gesamtzeit inklusive Pausen, bitte prüfen.' : 'Strecke gelesen, aber die Datei enthält keine Zeiten. Trag die Zeit bitte ein.');
+  } catch (e) { d.busy = false; d.err = 'Die Datei konnte nicht gelesen werden. Unterstützt werden GPX- und TCX-Dateien.'; }
+  renderSheet();
+}
+
 /* ---------- Plan view ---------- */
 let planEdit = null, planEditFreq = null;
 function viewPlan() {
@@ -1236,7 +1397,7 @@ function renderSheet() {
   if ($('#scanVideo')) startLiveScan();
   if ($('#exAnim') && lib && lib.info) stopAnim = mountAnim($('#exAnim'), lib.info);
 }
-function closeSheet() { stopLiveScan(); stopAnim(); sheetFn = null; pick = null; mealDraft = null; lib = null; $('#sheet').hidden = true; document.body.style.overflow = ''; }
+function closeSheet() { stopLiveScan(); stopAnim(); sheetFn = null; pick = null; mealDraft = null; lib = null; runDraft = null; $('#sheet').hidden = true; document.body.style.overflow = ''; }
 addEventListener('keydown', e => { if (e.key === 'Escape' && sheetFn) closeSheet(); });
 
 /* ---------- events ---------- */
@@ -1293,6 +1454,13 @@ document.addEventListener('click', e => {
     case 'wo-del': delConfirm = ds.id; render(); break;
     case 'wo-del-no': delConfirm = null; render(); break;
     case 'wo-del-yes': Store.del('workouts', ds.id); delConfirm = null; render(); toast('Training gelöscht'); break;
+    /* running */
+    case 'run-add': openRun(null); break;
+    case 'run-edit': if (S.runs[ds.id]) openRun(S.runs[ds.id]); break;
+    case 'run-save': saveRun(); break;
+    case 'run-del': runDel = ds.id; render(); break;
+    case 'run-del-no': runDel = null; render(); break;
+    case 'run-del-yes': Store.del('runs', ds.id); runDel = null; render(); toast('Lauf gelöscht'); break;
     /* plan */
     case 'pe-start': planEdit = clone(S.settings.plan); render(); break;
     case 'pe-cancel': planEdit = null; planEditFreq = null; render(); break;
@@ -1393,6 +1561,7 @@ document.addEventListener('input', e => {
   if (t.id === 'libQ' && lib) { lib.q = t.value; $('#libRes').innerHTML = libRows(); return; }
   if (t.dataset.cx && lib && lib.custom) { lib.custom[t.dataset.cx] = t.value; return; }
   if (t.id === 'mealName' && mealDraft) mealDraft.name = t.value;
+  if (t.dataset.rf && runDraft) { runDraft[t.dataset.rf] = t.value; const p = $('#rf-prev'); if (p) p.textContent = runPreview(); return; }
   if (t.id === 'estText' && pick && pick.est) pick.est.text = t.value;
   if (t.dataset.est != null && pick && pick.est && pick.est.items) {
     const i = +t.dataset.est, it = pick.est.items[i]; it.g = num(t.value);
@@ -1408,6 +1577,8 @@ document.addEventListener('change', async e => {
   if (t.id === 'amtSlot') pick.slot = t.value;
   if (t.id === 'chartEx') { chartEx = t.value; drawExChart(); }
   if (t.id === 'labelFile' && t.files[0] && pick && pick.nf) { readLabel(t.files[0]); return; }
+  if (t.id === 'runShot' && t.files[0] && runDraft) { readRunShot(t.files[0]); return; }
+  if (t.id === 'runGpx' && t.files[0] && runDraft) { readRunFile(t.files[0]); return; }
   if (t.id === 'estFile' && t.files[0] && pick && pick.est) { const E = pick.est; if (E.url) URL.revokeObjectURL(E.url); E.file = t.files[0]; E.url = URL.createObjectURL(E.file); E.text = ($('#estText') || {}).value || E.text; renderSheet(); return; }
   if (t.id === 'scanFile' && t.files[0]) {
     stopLiveScan(); const file = t.files[0];
