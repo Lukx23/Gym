@@ -2,7 +2,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.6.0/firebas
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, orderBy, limit, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js';
 import { getMessaging, getToken, deleteToken, isSupported as messagingSupported } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-messaging.js';
-import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-app-check.js';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken as getAppCheckToken } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-app-check.js';
 import { firebaseConfig, VAPID_KEY, AI_MODELS, APP_CHECK_SITE_KEY } from './config.js';
 import { mountAnim, hasAnim, GUIDE } from './exercises.js';
 
@@ -10,7 +10,7 @@ import { mountAnim, hasAnim, GUIDE } from './exercises.js';
 const fbApp = initializeApp(firebaseConfig);
 let appCheck = null;
 if (APP_CHECK_SITE_KEY) {
-  try { appCheck = initializeAppCheck(fbApp, { provider: new ReCaptchaV3Provider(APP_CHECK_SITE_KEY), isTokenAutoRefreshEnabled: true }); } catch (e) { console.warn('App Check', e); }
+  try { appCheck = initializeAppCheck(fbApp, { provider: new ReCaptchaEnterpriseProvider(APP_CHECK_SITE_KEY), isTokenAutoRefreshEnabled: true }); } catch (e) { console.warn('App Check', e); }
 }
 const auth = getAuth(fbApp);
 let fdb;
@@ -700,7 +700,7 @@ async function aiJSON(parts, valid = () => true) {
     generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } });
   let lastErr = null;
   const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': firebaseConfig.apiKey };
-  if (appCheck) { try { headers['X-Firebase-AppCheck'] = (await getAppCheckToken(appCheck, false)).token; } catch (e) { console.warn('App Check token', e); } }
+  if (appCheck) { try { headers['X-Firebase-AppCheck'] = (await Promise.race([getAppCheckToken(appCheck, false), new Promise((_, rej) => setTimeout(() => rej(new Error('App Check timeout')), 10000))])).token; } catch (e) { console.warn('App Check token', e); } }
   for (const m of AI_MODELS) {
     let r;
     try {

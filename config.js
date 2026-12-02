@@ -14,7 +14,7 @@ export const VAPID_KEY = '';
 
 // Gemini-Modelle für das Auslesen von Nährwerttabellen (Firebase AI Logic, kostenloser Gemini-Developer-Tarif).
 // Das erste, das antwortet, wird genommen.
-// App Check (reCAPTCHA v3, öffentlicher Websiteschlüssel): beweist Firebase, dass Anfragen von dieser App kommen.
-export const APP_CHECK_SITE_KEY = '';
+// App Check (Google Cloud Fraud Defense / reCAPTCHA Enterprise, öffentlicher Websiteschlüssel): beweist Firebase, dass Anfragen von dieser App kommen.
+export const APP_CHECK_SITE_KEY = '6LdzpT0uAAAAANOoTpSovQA_sQvXScKv8hhuwmTx';
 
 export const AI_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
