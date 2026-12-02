@@ -2,12 +2,16 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.6.0/firebas
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, orderBy, limit, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js';
 import { getMessaging, getToken, deleteToken, isSupported as messagingSupported } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-messaging.js';
-import { getAI, getGenerativeModel, GoogleAIBackend } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-ai.js';
-import { firebaseConfig, VAPID_KEY, AI_MODELS } from './config.js';
+import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-app-check.js';
+import { firebaseConfig, VAPID_KEY, AI_MODELS, APP_CHECK_SITE_KEY } from './config.js';
 import { mountAnim, hasAnim, GUIDE } from './exercises.js';
 
 /* ---------- firebase ---------- */
 const fbApp = initializeApp(firebaseConfig);
+let appCheck = null;
+if (APP_CHECK_SITE_KEY) {
+  try { appCheck = initializeAppCheck(fbApp, { provider: new ReCaptchaV3Provider(APP_CHECK_SITE_KEY), isTokenAutoRefreshEnabled: true }); } catch (e) { console.warn('App Check', e); }
+}
 const auth = getAuth(fbApp);
 let fdb;
 try { fdb = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
@@ -604,8 +608,9 @@ function sheetPicker() {
   if (pick.food) return sheetAmount();
   if (pick.nf) return sheetNewFood();
   const title = pick.target === 'meal' ? 'Zur Mahlzeit' : 'Hinzufügen';
-  const tabs = pick.target === 'meal' ? [['suchen', 'Suchen'], ['scan', 'Scannen'], ['neu', 'Neu']] : [['suchen', 'Suchen'], ['scan', 'Scannen'], ['mahlzeiten', 'Mahlzeiten'], ['neu', 'Neu']];
+  const tabs = pick.target === 'meal' ? [['suchen', 'Suchen'], ['scan', 'Scannen'], ['neu', 'Neu']] : [['suchen', 'Suchen'], ['scan', 'Scannen'], ['schaetzen', 'Schätzen'], ['mahlzeiten', 'Gerichte'], ['neu', 'Neu']];
   let body = '';
+  if (pick.tab === 'schaetzen') body = estimateBody();
   if (pick.tab === 'suchen') body = `<input id="foodQ" type="text" placeholder="Lebensmittel suchen …" value="${esc(pick.q)}" autocomplete="off" enterkeyhint="search"><div id="foodRes">${foodRows(pick.q)}</div>`;
   if (pick.tab === 'scan') body = `
     ${pick.busy ? `<div class="note">Suche Produkt ${esc(pick.busy)} …</div>` : `<div class="scanview"><video id="scanVideo" playsinline muted autoplay></video><div class="frame"></div><div class="hint">Barcode quer in den Rahmen, ca. 15–20 cm Abstand</div>
@@ -689,13 +694,36 @@ function saveNewFood() {
 }
 
 /* nutrition label photo → Gemini (Firebase AI Logic) */
-let aiModels = null;
-function getModels() {
-  if (!aiModels) {
-    const ai = getAI(fbApp, { backend: new GoogleAIBackend() });
-    aiModels = AI_MODELS.map(m => getGenerativeModel(ai, { model: m, generationConfig: { responseMimeType: 'application/json', temperature: 0 } }));
+// Direct REST call to the Firebase AI Logic proxy (Gemini Developer API). Tries each model until one answers with valid JSON.
+async function aiJSON(parts, valid = () => true) {
+  const body = JSON.stringify({ contents: [{ role: 'user', parts: parts.map(p => typeof p === 'string' ? { text: p } : p) }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } });
+  let lastErr = null;
+  const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': firebaseConfig.apiKey };
+  if (appCheck) { try { headers['X-Firebase-AppCheck'] = (await getAppCheckToken(appCheck, false)).token; } catch (e) { console.warn('App Check token', e); } }
+  for (const m of AI_MODELS) {
+    let r;
+    try {
+      r = await fetch(`https://firebasevertexai.googleapis.com/v1beta/projects/${firebaseConfig.projectId}/models/${m}:generateContent`, {
+        method: 'POST', headers, body });
+    } catch (e) { throw { kind: 'network', msg: String(e) }; }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const emsg = (j.error && j.error.message) || String(r.status);
+      lastErr = { kind: r.status === 429 ? 'quota' : r.status === 403 ? 'disabled' : /app check/i.test(emsg) ? 'appcheck' : 'api', status: r.status, msg: emsg };
+      if (lastErr.kind === 'appcheck') break;
+      console.warn('Gemini', m, lastErr.status, lastErr.msg);
+      if (r.status === 403 && /SERVICE_DISABLED|has not been used|USER_PROJECT_DENIED/i.test(lastErr.msg)) break;
+      continue;
+    }
+    try {
+      const txt = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map(p => p.text || '').join('');
+      const res = JSON.parse(txt.replace(/^\s*```(json)?|```\s*$/g, '').trim());
+      if (valid(res)) return res;
+      lastErr = { kind: 'parse', msg: 'invalid shape' };
+    } catch (e) { lastErr = { kind: 'parse', msg: String(e) }; }
   }
-  return aiModels;
+  throw lastErr || { kind: 'api', msg: 'no model' };
 }
 async function imageToBase64(file) {
   const img = await createImageBitmap(file);
@@ -707,25 +735,78 @@ async function imageToBase64(file) {
 const LABEL_PROMPT = `Du liest die Nährwerttabelle einer Lebensmittelverpackung (meist deutsch). Gib NUR JSON zurück:
 {"name": string|null, "brand": string|null, "unit": "g"|"ml", "kcal": number|null, "protein": number|null, "carbs": number|null, "fat": number|null, "serving": number|null}
 Regeln: Werte immer pro 100 g bzw. 100 ml (nicht pro Portion). kcal = Kilokalorien; steht nur kJ da, teile durch 4,184. carbs = Kohlenhydrate gesamt (nicht "davon Zucker"). fat = Fett gesamt (nicht "davon gesättigt"). protein = Eiweiß. unit = "ml" bei Getränken, wenn die Tabelle "pro 100 ml" sagt. serving = Portionsgröße in g/ml, falls angegeben. name/brand nur, wenn sie lesbar auf dem Foto stehen. Nicht lesbare Werte = null. Dezimalkomma als Punkt.`;
+/* estimate a meal from a photo and/or description */
+const EST_PROMPT = `Du bist Ernährungsberater und schätzt Kalorien realistisch, wie sie in Deutschland üblich sind.
+Schätze das beschriebene bzw. fotografierte Essen. Zerlege es in sinnvolle Bestandteile (höchstens 5), z. B. Crêpe-Teig, Nutella, Banane.
+Gib NUR JSON zurück: {"items":[{"name": string, "grams": number, "kcal": number, "protein": number, "carbs": number, "fat": number}], "note": string}
+Regeln: grams = geschätzte Menge dieser Portion in Gramm (Getränke in ml). kcal/protein/carbs/fat gelten für genau diese Menge, nicht pro 100 g. Nimm typische Portionsgrößen für den Ort (Weihnachtsmarkt, Imbiss, Restaurant), wenn nichts anderes gesagt ist. Öl, Butter, Zucker und Soßen mitrechnen. note = ein kurzer Satz auf Deutsch, worauf die Schätzung beruht.`;
+function estimateBody() {
+  const E = pick.est || (pick.est = { text: '', file: null, url: '', busy: false, err: '', items: null, note: '' });
+  const tot = (E.items || []).reduce((a, it) => { const m = estScaled(it); return { kcal: a.kcal + m.kcal, p: a.p + m.p, c: a.c + m.c, f: a.f + m.f }; }, { kcal: 0, p: 0, c: 0, f: 0 });
+  return `<p class="small muted" style="margin:0">Für Essen ohne Packung: Foto machen und/oder kurz beschreiben. Gemini schätzt Menge und Nährwerte.</p>
+    <textarea id="estText" rows="2" placeholder="z. B. Crêpe mit Nutella und Banane vom Weihnachtsmarkt">${esc(E.text)}</textarea>
+    <div class="row">
+      <label class="btn grow">${E.file ? '📷 Anderes Foto' : '📷 Foto vom Essen'}<input type="file" id="estFile" accept="image/*" capture="environment"></label>
+      ${E.url ? `<img src="${E.url}" alt="Dein Foto" class="estthumb"><button class="btn ghost" data-act="est-clear-photo" aria-label="Foto entfernen">×</button>` : ''}
+    </div>
+    <button class="btn primary block" data-act="est-go" ${E.busy ? 'disabled' : ''}>${E.busy ? 'Gemini schätzt …' : 'Kalorien schätzen'}</button>
+    ${E.err ? `<div class="note err">${esc(E.err)}</div>` : ''}
+    ${E.items ? `${E.items.length ? `<ul class="entries" id="estList">${E.items.map((it, i) => { const m = estScaled(it); return `<li style="cursor:default"><div class="grow"><div class="nm">${esc(it.name)}</div><div class="small muted" id="est-m-${i}">${fmt(m.kcal)} kcal · P ${fmt(m.p)} · K ${fmt(m.c)} · F ${fmt(m.f)}</div></div>
+        <input id="est-g-${i}" data-est="${i}" inputmode="decimal" value="${esc(String(it.g))}" style="width:74px;text-align:center" aria-label="Gramm ${esc(it.name)}"><span class="small muted">g</span>
+        <button class="iconbtn sm" data-act="est-rm" data-i="${i}" aria-label="${esc(it.name)} entfernen">×</button></li>`; }).join('')}</ul>
+      <div class="preview" id="estTot">${previewHTML(tot)}</div>
+      ${E.note ? `<p class="small muted" style="margin:0">${esc(E.note)} Schätzungen können 20–30 % daneben liegen.</p>` : ''}
+      <button class="btn primary big block" data-act="est-add">In ${esc((SLOTS.find(s => s[0] === pick.slot) || SLOTS[0])[1])} eintragen</button>` : '<p class="empty">Alles entfernt. Schätz neu oder trag es anders ein.</p>'}` : ''}`;
+}
+const estScaled = it => { const k = num(it.g) / (it.g0 || 1); return { kcal: r2(it.kcal * k), p: r2(it.p * k), c: r2(it.c * k), f: r2(it.f * k) }; };
+async function runEstimate() {
+  const E = pick.est;
+  E.text = ($('#estText') || {}).value || E.text;
+  if (!E.text.trim() && !E.file) { E.err = 'Beschreib das Essen oder mach ein Foto.'; renderSheet(); return; }
+  E.busy = true; E.err = ''; renderSheet();
+  let res = null, lastErr = null;
+  try {
+    const parts = [EST_PROMPT + (E.text.trim() ? `\n\nBeschreibung: ${E.text.trim()}` : '\n\nKeine Beschreibung, nur das Foto.')];
+    if (E.file) parts.push({ inlineData: { data: await imageToBase64(E.file), mimeType: 'image/jpeg' } });
+    res = await aiJSON(parts, x => x && Array.isArray(x.items));
+  } catch (e) { lastErr = e; }
+  if (!pick || pick.est !== E) return;
+  E.busy = false;
+  if (!res) { console.error(lastErr); E.err = aiErrorText(lastErr); renderSheet(); return; }
+  E.items = res.items.filter(it => it && it.name && +it.grams > 0).slice(0, 8).map(it => ({ name: String(it.name).slice(0, 60), g0: r2(+it.grams), g: r2(+it.grams),
+    kcal: Math.max(0, +it.kcal || 0), p: Math.max(0, +it.protein || 0), c: Math.max(0, +it.carbs || 0), f: Math.max(0, +it.fat || 0) }));
+  E.note = String(res.note || '').slice(0, 200);
+  renderSheet();
+}
+function addEstimate() {
+  const E = pick.est, d = clone(dayDoc(foodDate)), label = E.text.trim();
+  let total = 0;
+  for (const it of E.items) {
+    const g = num(it.g); if (g <= 0) continue;
+    const m = estScaled(it); total += m.kcal;
+    d.entries.push({ id: rid(), foodId: 'est-' + rid(), name: it.name + ' (geschätzt)', qty: r2(g), unit: 'g', base: r2(g), ...m, slot: pick.slot, est: label.slice(0, 80) });
+  }
+  Store.put('days', foodDate, d); closeSheet(); render(); toast(`Geschätzt eingetragen: ${fmt(total)} kcal`);
+}
+function aiErrorText(e, fallback = 'Das hat nicht geklappt. Versuch es nochmal, gern mit einer genaueren Beschreibung.') {
+  const k = e && e.kind;
+  return k === 'disabled' ? 'Die KI ist in Firebase noch nicht eingeschaltet: Firebase-Konsole → KI-Dienste → AI Logic → „Gemini Developer API“.'
+    : k === 'appcheck' ? 'Firebase lässt die KI-Anfrage nicht durch (App Check). Die Einrichtung ist noch nicht ganz fertig.'
+    : k === 'network' ? 'Keine Internetverbindung. Versuch es gleich nochmal.'
+    : k === 'quota' ? 'Das kostenlose Kontingent ist gerade aufgebraucht. Versuch es später nochmal.'
+    : fallback;
+}
 async function readLabel(file) {
   pick.reading = true; pick.readErr = ''; renderSheet();
   let res = null, lastErr = null;
   try {
     const data = await imageToBase64(file);
-    for (const m of getModels()) {
-      try { const out = await m.generateContent([LABEL_PROMPT, { inlineData: { data, mimeType: 'image/jpeg' } }]); res = JSON.parse(out.response.text().replace(/^```(json)?|```$/g, '').trim()); break; }
-      catch (e) { lastErr = e; if (/network|failed to fetch|offline/i.test(String(e && e.message))) break; }
-    }
+    res = await aiJSON([LABEL_PROMPT, { inlineData: { data, mimeType: 'image/jpeg' } }], x => x && typeof x === 'object');
   } catch (e) { lastErr = e; }
   if (!pick || !pick.nf) return;
   pick.reading = false;
   if (!res) {
-    const msg = String(lastErr && (lastErr.message || lastErr.code) || '');
-    pick.readErr = /api.*(not been used|disabled)|SERVICE_DISABLED|PERMISSION_DENIED|403|ai-logic|firebasevertexai|generativelanguage/i.test(msg)
-      ? 'Die Foto-Erkennung ist in Firebase noch nicht eingeschaltet: Firebase-Konsole → KI-Dienste → AI Logic → „Jetzt starten“ → „Gemini Developer API“ wählen.'
-      : /network|fetch|offline/i.test(msg) ? 'Keine Internetverbindung. Versuch es gleich nochmal.'
-      : /quota|429|RESOURCE_EXHAUSTED/i.test(msg) ? 'Das kostenlose Tageskontingent ist aufgebraucht. Morgen geht es wieder, bis dahin bitte von Hand eintragen.'
-      : 'Die Tabelle konnte nicht gelesen werden. Fotografier sie gerade, scharf und ohne Spiegelung.';
+    pick.readErr = aiErrorText(lastErr, 'Die Tabelle konnte nicht gelesen werden. Fotografier sie gerade, scharf und ohne Spiegelung.');
     console.error(lastErr); renderSheet(); return;
   }
   const n = pick.nf, put = (k, v) => { if (typeof v === 'number' && isFinite(v) && v >= 0) n[k] = String(r2(v)).replace('.', ','); };
@@ -1282,6 +1363,10 @@ document.addEventListener('click', e => {
     case 'nf-del': Store.del('foods', pick.nf.id); pick.nf = null; pick.tab = 'suchen'; renderSheet(); toast('Produkt gelöscht'); break;
     case 'code-go': handleCode($('#codeIn').value); break;
     case 'torch': setTorch(!torchOn); break;
+    case 'est-go': runEstimate(); break;
+    case 'est-add': addEstimate(); break;
+    case 'est-rm': pick.est.items.splice(+ds.i, 1); renderSheet(); break;
+    case 'est-clear-photo': if (pick.est.url) URL.revokeObjectURL(pick.est.url); pick.est.file = null; pick.est.url = ''; renderSheet(); break;
     case 'add-meal': addMealToDay(S.meals[ds.id]); break;
     case 'edit-meal': mealDraft = clone(S.meals[ds.id]); pick = null; openSheet(sheetMeal); break;
     case 'new-meal': mealDraft = { id: 'm' + rid(), name: '', items: [] }; pick = null; openSheet(sheetMeal); break;
@@ -1308,6 +1393,13 @@ document.addEventListener('input', e => {
   if (t.id === 'libQ' && lib) { lib.q = t.value; $('#libRes').innerHTML = libRows(); return; }
   if (t.dataset.cx && lib && lib.custom) { lib.custom[t.dataset.cx] = t.value; return; }
   if (t.id === 'mealName' && mealDraft) mealDraft.name = t.value;
+  if (t.id === 'estText' && pick && pick.est) pick.est.text = t.value;
+  if (t.dataset.est != null && pick && pick.est && pick.est.items) {
+    const i = +t.dataset.est, it = pick.est.items[i]; it.g = num(t.value);
+    const m = estScaled(it), el = $('#est-m-' + i); if (el) el.textContent = `${fmt(m.kcal)} kcal · P ${fmt(m.p)} · K ${fmt(m.c)} · F ${fmt(m.f)}`;
+    const tot = pick.est.items.reduce((a, x) => { const s = estScaled(x); return { kcal: a.kcal + s.kcal, p: a.p + s.p, c: a.c + s.c, f: a.f + s.f }; }, { kcal: 0, p: 0, c: 0, f: 0 });
+    const te = $('#estTot'); if (te) te.innerHTML = previewHTML(tot);
+  }
 });
 document.addEventListener('change', async e => {
   const t = e.target;
@@ -1316,6 +1408,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'amtSlot') pick.slot = t.value;
   if (t.id === 'chartEx') { chartEx = t.value; drawExChart(); }
   if (t.id === 'labelFile' && t.files[0] && pick && pick.nf) { readLabel(t.files[0]); return; }
+  if (t.id === 'estFile' && t.files[0] && pick && pick.est) { const E = pick.est; if (E.url) URL.revokeObjectURL(E.url); E.file = t.files[0]; E.url = URL.createObjectURL(E.file); E.text = ($('#estText') || {}).value || E.text; renderSheet(); return; }
   if (t.id === 'scanFile' && t.files[0]) {
     stopLiveScan(); const file = t.files[0];
     try { const raw = await decodeImage(file); handleCode(raw); }

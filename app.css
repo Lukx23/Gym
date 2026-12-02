@@ -211,6 +211,8 @@ label.btn input[type=file]{display:none}
 .daypick{display:flex;gap:6px;flex-wrap:wrap}
 .daypick button{width:44px;height:40px;border-radius:9px;border:1px solid var(--line);background:var(--surface);font-weight:700;cursor:pointer;color:var(--muted)}
 .daypick button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+textarea{resize:vertical;font-size:16px;line-height:1.4}
+.estthumb{width:42px;height:42px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .exanim{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:8px;display:flex;justify-content:center}
 .exanim svg{width:100%;max-width:420px;aspect-ratio:200/160;height:auto;display:block}
 .exanim line{stroke-linecap:round}
