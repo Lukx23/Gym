@@ -1,5 +1,5 @@
 /* Service worker: offline app shell + Firebase Cloud Messaging */
-importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js', 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/12.6.0/firebase-app-compat.js', 'https://www.gstatic.com/firebasejs/12.6.0/firebase-messaging-compat.js');
 
 firebase.initializeApp({
   apiKey: 'AIzaSyDu_YLiY5gh9xb_-AQBDwrAP0EX0Sw0Dsc',
@@ -12,8 +12,8 @@ firebase.initializeApp({
 // Messages with a `notification` payload are shown automatically.
 firebase.messaging();
 
-const CACHE = 'gymlog-v2';
-const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const CACHE = 'gymlog-v3';
+const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'exercises.js','manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

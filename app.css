@@ -204,11 +204,29 @@ details.wo .sets-txt b{color:var(--fg);font-weight:600}
 .scanview{position:relative;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:4/3;max-width:100%}
 .scanview video{width:100%;height:100%;object-fit:cover;display:block}
 .scanview .frame{position:absolute;left:12%;right:12%;top:30%;bottom:30%;border:3px solid rgba(255,255,255,.85);border-radius:12px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
+.scanview .torch{position:absolute;top:10px;right:10px;width:46px;height:46px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;cursor:pointer}
+.scanview .torch[aria-pressed=true]{background:#FFD54A;color:#111}
 .scanview .hint{position:absolute;left:0;right:0;bottom:10px;text-align:center;color:#fff;font-weight:600;font-size:13px;text-shadow:0 1px 3px #000}
 label.btn input[type=file]{display:none}
 .daypick{display:flex;gap:6px;flex-wrap:wrap}
 .daypick button{width:44px;height:40px;border-radius:9px;border:1px solid var(--line);background:var(--surface);font-weight:700;cursor:pointer;color:var(--muted)}
 .daypick button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.exanim{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:8px;display:flex;justify-content:center}
+.exanim svg{width:100%;max-width:420px;aspect-ratio:200/160;height:auto;display:block}
+.exanim line{stroke-linecap:round}
+.exanim .bd{stroke:var(--fg);stroke-width:5}
+.exanim .bd2{stroke:var(--fg);stroke-width:5;opacity:.35}
+.exanim .hd{fill:var(--fg)}
+.exanim .eq{stroke:var(--muted);stroke-width:3}
+.exanim .eqf{fill:var(--surface-2);stroke:var(--muted);stroke-width:1.5}
+.exanim .eqd{fill:var(--muted)}
+.exanim .wt,.exanim .wtf{fill:var(--accent);stroke:none}
+.exanim line.wt{stroke:var(--accent)}
+.exanim .wtc{fill:var(--surface)}
+.exanim .cb{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 3}
+.exanim .rail{stroke:var(--line);stroke-width:2}
+.exanim .fl{stroke:var(--line);stroke-width:2}
+.flist li .iconbtn{flex:none}
 .swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .swatch{display:flex;align-items:center;gap:8px;border:2px solid var(--line);background:var(--surface);border-radius:12px;padding:10px;cursor:pointer;font-weight:600;color:var(--fg);min-width:0}
 .swatch i{width:22px;height:22px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}

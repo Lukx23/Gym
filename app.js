@@ -1,8 +1,10 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, orderBy, limit, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import { getMessaging, getToken, deleteToken, isSupported as messagingSupported } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js';
-import { firebaseConfig, VAPID_KEY } from './config.js';
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js';
+import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, orderBy, limit, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js';
+import { getMessaging, getToken, deleteToken, isSupported as messagingSupported } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-messaging.js';
+import { getAI, getGenerativeModel, GoogleAIBackend } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-ai.js';
+import { firebaseConfig, VAPID_KEY, AI_MODELS } from './config.js';
+import { mountAnim, hasAnim, GUIDE } from './exercises.js';
 
 /* ---------- firebase ---------- */
 const fbApp = initializeApp(firebaseConfig);
@@ -469,7 +471,7 @@ function beep() {
 function startRest(sec) { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch {} rest = { end: Date.now() + sec * 1000, total: sec, rang: false }; tickRest(); }
 function stopRest() { rest = null; $('#timerbar').hidden = true; }
 function tickRest() {
-  const tb = $('#timerbar'); if (!rest) { tb.hidden = true; return; }
+  const tb = $('#timerbar'); if (!tb) return; if (!rest) { tb.hidden = true; return; }
   const left = (rest.end - Date.now()) / 1000;
   if (left <= 0 && !rest.rang) { rest.rang = true; beep(); setTimeout(() => { if (rest && rest.rang) stopRest(); }, 4000); }
   tb.hidden = false;
@@ -527,24 +529,27 @@ function weekKcalChart() {
 
 /* ---------- Open Food Facts ---------- */
 const OFF_FIELDS = 'code,product_name,product_name_de,brands,nutriments,serving_quantity,quantity';
-function offToFood(p, code) {
+function offToFood(p, code, allowPartial = false) {
   const n = p.nutriments || {};
   let kcal = n['energy-kcal_100g'];
   if (kcal == null && n['energy_100g'] != null) kcal = n['energy_100g'] / 4.184;
-  if (kcal == null || !isFinite(+kcal)) return null;
+  const complete = kcal != null && isFinite(+kcal) && n.proteins_100g != null && n.carbohydrates_100g != null && n.fat_100g != null;
+  if (!complete && !allowPartial) return null;
   code = code || p.code || '';
   const q = String(p.quantity || '').toLowerCase();
-  return { id: 'off-' + String(code || rid()).replace(/[^0-9a-z]/gi, ''), name: String(p.product_name_de || p.product_name || 'Unbekanntes Produkt').trim().slice(0, 80),
+  const name = String(p.product_name_de || p.product_name || '').trim().slice(0, 80);
+  const val = x => x == null || !isFinite(+x) ? (complete ? 0 : '') : r2(+x);
+  return { id: 'off-' + String(code || rid()).replace(/[^0-9a-z]/gi, ''), name: name || (complete ? 'Unbekanntes Produkt' : ''),
     brand: String(p.brands || '').split(',')[0].trim().slice(0, 40), unit: /\d\s*(ml|cl|l)\b/.test(q) ? 'ml' : 'g',
-    kcal: r2(+kcal), p: r2(+n.proteins_100g || 0), c: r2(+n.carbohydrates_100g || 0), f: r2(+n.fat_100g || 0),
-    serving: r2(+p.serving_quantity || 0), barcode: normCode(code), src: 'off' };
+    kcal: val(kcal), p: val(n.proteins_100g), c: val(n.carbohydrates_100g), f: val(n.fat_100g),
+    serving: r2(+p.serving_quantity || 0), barcode: normCode(code), src: 'off', incomplete: !complete };
 }
 async function offLookup(code) {
   const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`);
   if (r.status === 404) return null;
   if (!r.ok) throw new Error('off ' + r.status);
   const j = await r.json();
-  return j.status === 1 && j.product ? offToFood(j.product, code) : null;
+  return j.status === 1 && j.product ? offToFood(j.product, code, true) : null;
 }
 async function offSearch(q) {
   const r = await fetch(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&langs=de,en&page_size=24&fields=${OFF_FIELDS}`);
@@ -603,7 +608,9 @@ function sheetPicker() {
   let body = '';
   if (pick.tab === 'suchen') body = `<input id="foodQ" type="text" placeholder="Lebensmittel suchen …" value="${esc(pick.q)}" autocomplete="off" enterkeyhint="search"><div id="foodRes">${foodRows(pick.q)}</div>`;
   if (pick.tab === 'scan') body = `
-    ${pick.busy ? `<div class="note">Suche Produkt ${esc(pick.busy)} …</div>` : `<div class="scanview"><video id="scanVideo" playsinline muted autoplay></video><div class="frame"></div><div class="hint">Barcode in den Rahmen halten</div></div>`}
+    ${pick.busy ? `<div class="note">Suche Produkt ${esc(pick.busy)} …</div>` : `<div class="scanview"><video id="scanVideo" playsinline muted autoplay></video><div class="frame"></div><div class="hint">Barcode quer in den Rahmen, ca. 15–20 cm Abstand</div>
+      <button class="torch" id="torchBtn" data-act="torch" aria-pressed="${torchOn}" aria-label="Taschenlampe" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h8l-1 6H9z"/><path d="M9 8l1 14h4l1-14"/><path d="M12 12v3"/></svg></button></div>
+      <p class="small muted" id="torchHint" style="margin:-6px 0 0" hidden>Taschenlampe: Dieser Browser erlaubt kein Licht beim Scannen (z. B. Safari auf dem iPhone). Bei schlechtem Licht hilft „Foto wählen“ mit Blitz.</p>`}
     ${pick.scanMsg ? `<div class="note warn">${esc(pick.scanMsg)}</div>` : ''}
     <div class="row"><input id="codeIn" type="text" inputmode="numeric" placeholder="… oder Barcode-Nummer eintippen" style="flex:1"><button class="btn" data-act="code-go">Suchen</button></div>
     <label class="btn ghost">Stattdessen ein Foto wählen<input type="file" id="scanFile" accept="image/*"></label>`;
@@ -662,6 +669,8 @@ function sheetNewFood() {
   const inp = (k, lab, mode = 'decimal') => `<label class="f"><span>${lab}</span><input id="nf-${k}" data-nf="${k}" inputmode="${mode}" value="${esc(n[k])}"></label>`;
   return `<div class="sheet-head"><h2>${n.id ? 'Produkt bearbeiten' : 'Neues Produkt'}</h2><button class="iconbtn" data-act="nf-back" aria-label="Zurück">‹</button></div>
     ${n.hint ? `<div class="note">${esc(n.hint)}</div>` : ''}
+    <label class="btn ${n.id ? '' : 'primary big'} block">${pick.reading ? 'Lese Nährwerte …' : '📷 Nährwerttabelle fotografieren'}<input type="file" id="labelFile" accept="image/*" capture="environment" ${pick.reading ? 'disabled' : ''}></label>
+    ${pick.readErr ? `<div class="note err">${esc(pick.readErr)}</div>` : ''}
     <label class="f"><span>Name</span><input id="nf-name" data-nf="name" type="text" value="${esc(n.name)}" placeholder="z. B. Proteinpudding Schoko"></label>
     <div class="grid2"><label class="f"><span>Marke</span><input id="nf-brand" data-nf="brand" type="text" value="${esc(n.brand)}"></label>
       <label class="f"><span>Angaben pro</span><select id="nf-unit" data-nf="unit"><option value="g" ${n.unit === 'g' ? 'selected' : ''}>100 g</option><option value="ml" ${n.unit === 'ml' ? 'selected' : ''}>100 ml</option></select></label></div>
@@ -676,7 +685,61 @@ function saveNewFood() {
   if (String(n.kcal).trim() === '') { toast('Bitte mindestens die kcal eintragen.'); return; }
   const f = { id: n.id || 'f' + rid(), name: n.name.trim(), brand: n.brand.trim(), unit: n.unit, kcal: num(n.kcal), p: num(n.p), c: num(n.c), f: num(n.f), serving: num(n.serving) || 0, barcode: normCode(n.barcode) || '' };
   Store.put('foods', f.id, f);
-  pick.nf = null; pick.tab = 'suchen'; chooseFood(f);
+  pick.nf = null; pick.readErr = ''; pick.tab = 'suchen'; chooseFood(f);
+}
+
+/* nutrition label photo → Gemini (Firebase AI Logic) */
+let aiModels = null;
+function getModels() {
+  if (!aiModels) {
+    const ai = getAI(fbApp, { backend: new GoogleAIBackend() });
+    aiModels = AI_MODELS.map(m => getGenerativeModel(ai, { model: m, generationConfig: { responseMimeType: 'application/json', temperature: 0 } }));
+  }
+  return aiModels;
+}
+async function imageToBase64(file) {
+  const img = await createImageBitmap(file);
+  const sc = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/jpeg', 0.85).split(',')[1];
+}
+const LABEL_PROMPT = `Du liest die Nährwerttabelle einer Lebensmittelverpackung (meist deutsch). Gib NUR JSON zurück:
+{"name": string|null, "brand": string|null, "unit": "g"|"ml", "kcal": number|null, "protein": number|null, "carbs": number|null, "fat": number|null, "serving": number|null}
+Regeln: Werte immer pro 100 g bzw. 100 ml (nicht pro Portion). kcal = Kilokalorien; steht nur kJ da, teile durch 4,184. carbs = Kohlenhydrate gesamt (nicht "davon Zucker"). fat = Fett gesamt (nicht "davon gesättigt"). protein = Eiweiß. unit = "ml" bei Getränken, wenn die Tabelle "pro 100 ml" sagt. serving = Portionsgröße in g/ml, falls angegeben. name/brand nur, wenn sie lesbar auf dem Foto stehen. Nicht lesbare Werte = null. Dezimalkomma als Punkt.`;
+async function readLabel(file) {
+  pick.reading = true; pick.readErr = ''; renderSheet();
+  let res = null, lastErr = null;
+  try {
+    const data = await imageToBase64(file);
+    for (const m of getModels()) {
+      try { const out = await m.generateContent([LABEL_PROMPT, { inlineData: { data, mimeType: 'image/jpeg' } }]); res = JSON.parse(out.response.text().replace(/^```(json)?|```$/g, '').trim()); break; }
+      catch (e) { lastErr = e; if (!/not found|404|unsupported|is not supported/i.test(String(e && e.message))) break; }
+    }
+  } catch (e) { lastErr = e; }
+  if (!pick || !pick.nf) return;
+  pick.reading = false;
+  if (!res) {
+    const msg = String(lastErr && (lastErr.message || lastErr.code) || '');
+    pick.readErr = /api.*(not been used|disabled)|SERVICE_DISABLED|PERMISSION_DENIED|403|ai-logic|firebasevertexai|generativelanguage/i.test(msg)
+      ? 'Die Foto-Erkennung ist in Firebase noch nicht eingeschaltet: Firebase-Konsole → KI-Dienste → AI Logic → „Jetzt starten“ → „Gemini Developer API“ wählen.'
+      : /network|fetch|offline/i.test(msg) ? 'Keine Internetverbindung. Versuch es gleich nochmal.'
+      : /quota|429|RESOURCE_EXHAUSTED/i.test(msg) ? 'Das kostenlose Tageskontingent ist aufgebraucht. Morgen geht es wieder, bis dahin bitte von Hand eintragen.'
+      : 'Die Tabelle konnte nicht gelesen werden. Fotografier sie gerade, scharf und ohne Spiegelung.';
+    console.error(lastErr); renderSheet(); return;
+  }
+  const n = pick.nf, put = (k, v) => { if (typeof v === 'number' && isFinite(v) && v >= 0) n[k] = String(r2(v)).replace('.', ','); };
+  if (res.name && !n.name.trim()) n.name = String(res.name).slice(0, 80);
+  if (res.brand && !n.brand.trim()) n.brand = String(res.brand).slice(0, 40);
+  if (res.unit === 'ml' || res.unit === 'g') n.unit = res.unit;
+  put('kcal', res.kcal); put('p', res.protein); put('c', res.carbs); put('f', res.fat); put('serving', res.serving);
+  const k = num(n.kcal), calc = 4 * num(n.p) + 4 * num(n.c) + 9 * num(n.f);
+  const allThere = ['kcal', 'p', 'c', 'f'].every(x => String(n[x]).trim() !== '');
+  const plausible = allThere && (k < 25 ? Math.abs(k - calc) < 12 : Math.abs(k - calc) / k < 0.2);
+  if (plausible && n.name.trim()) { saveNewFood(); toast('Nährwerte gelesen und gespeichert. Falls etwas nicht stimmt: „Produkt bearbeiten“.'); return; }
+  n.hint = !n.name.trim() && plausible ? 'Nährwerte gelesen. Gib dem Produkt noch einen Namen, dann speichern.' : 'Bitte kurz prüfen: Die Werte passen nicht ganz zusammen oder fehlen teilweise.';
+  renderSheet();
+  const focus = !n.name.trim() ? $('#nf-name') : null; focus && focus.focus();
 }
 
 /* barcode */
@@ -694,39 +757,63 @@ function makeDetector() {
   if (!('BarcodeDetector' in window)) return null;
   try { return new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'qr_code'] }); } catch { try { return new BarcodeDetector(); } catch { return null; } }
 }
-let scan = null;
+let scan = null, torchOn = false;
 async function startLiveScan() {
   const v = $('#scanVideo'); if (!v || scan) return;
   const token = {}; scan = token;
   try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    if (scan !== token) { stream.getTracks().forEach(t => t.stop()); return; }
+    token.stream = stream; v.srcObject = stream; await v.play();
+    const track = stream.getVideoTracks()[0]; token.track = track;
+    const caps = (track.getCapabilities && track.getCapabilities()) || {};
+    const adv = [];
+    if ((caps.focusMode || []).includes('continuous')) adv.push({ focusMode: 'continuous' });
+    // A little zoom lets you hold the phone farther away, where most phone lenses can focus.
+    if (caps.zoom && caps.zoom.max >= 1.6) adv.push({ zoom: Math.min(2, caps.zoom.max) });
+    if (adv.length) track.applyConstraints({ advanced: adv }).catch(() => {});
+    const tb = $('#torchBtn');
+    if (tb) { if (caps.torch) { tb.hidden = false; if (torchOn) setTorch(true); } else { tb.hidden = true; const th = $('#torchHint'); if (th) th.hidden = false; } }
     const det = makeDetector();
-    if (det) {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
-      if (scan !== token) { stream.getTracks().forEach(t => t.stop()); return; }
-      token.stream = stream; v.srcObject = stream; await v.play();
-      const loop = async () => {
-        if (scan !== token) return;
-        try { const r = await det.detect(v); if (r.length && scan === token) { stopLiveScan(); handleCode(r[0].rawValue); return; } } catch {}
-        token.timer = setTimeout(loop, 180);
-      };
-      loop();
-    } else {
-      if (!window.ZXing) throw new Error('zxing');
-      const reader = new window.ZXing.BrowserMultiFormatReader(zxHints(), 250);
-      token.reader = reader;
-      await reader.decodeFromConstraints({ video: { facingMode: { ideal: 'environment' } } }, v, res => {
-        if (res && scan === token) { stopLiveScan(); handleCode(res.getText()); }
-      });
-    }
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+    let reader = null, hints = null;
+    if (!det && window.ZXing) { reader = new window.ZXing.MultiFormatReader(); hints = zxHints(); reader.setHints(hints); }
+    if (!det && !reader) throw new Error('nodecoder');
+    let flip = 0;
+    const loop = async () => {
+      if (scan !== token) return;
+      const vw = v.videoWidth, vh = v.videoHeight;
+      if (vw && vh) {
+        // Only look at the area inside the frame: faster and fewer misreads.
+        const cw = Math.round(vw * 0.8), ch = Math.round(vh * 0.45), sx = (vw - cw) / 2, sy = (vh - ch) / 2;
+        const sc = Math.min(1, 1280 / cw);
+        cv.width = Math.round(cw * sc); cv.height = Math.round(ch * sc);
+        cx.drawImage(v, sx, sy, cw, ch, 0, 0, cv.width, cv.height);
+        let code = null;
+        try {
+          if (det) { const r = await det.detect(flip++ % 3 === 2 ? v : cv); if (r.length) code = r[0].rawValue; }
+          else { code = reader.decodeWithState(new window.ZXing.BinaryBitmap(new window.ZXing.HybridBinarizer(new window.ZXing.HTMLCanvasElementLuminanceSource(cv)))).getText(); }
+        } catch {}
+        if (code && scan === token) { stopLiveScan(); handleCode(code); return; }
+      }
+      token.timer = setTimeout(loop, det ? 90 : 60);
+    };
+    loop();
   } catch (e) {
     if (scan === token) { stopLiveScan(); if (pick) { pick.scanMsg = 'Kamera nicht verfügbar. Erlaube den Kamerazugriff in den Einstellungen, oder tipp die Nummer unter dem Strichcode ein.'; renderSheet(); } }
   }
+}
+async function setTorch(on) {
+  torchOn = on;
+  const t = scan && scan.track; if (!t) return;
+  try { await t.applyConstraints({ advanced: [{ torch: on }] }); } catch { torchOn = false; }
+  const b = $('#torchBtn'); if (b) b.setAttribute('aria-pressed', String(torchOn));
 }
 function stopLiveScan() {
   const s = scan; if (!s) return; scan = null;
   clearTimeout(s.timer);
   try { s.stream && s.stream.getTracks().forEach(t => t.stop()); } catch {}
-  try { s.reader && s.reader.reset(); } catch {}
 }
 async function decodeImage(file) {
   const img = await createImageBitmap(file);
@@ -754,10 +841,14 @@ async function handleCode(raw) {
   try { f = await offLookup(code); } catch { failed = true; }
   if (!pick) return;
   pick.busy = false;
-  if (f) { rememberFood(f); chooseFood(f); return; }
-  pick.nf = blankFood({ barcode: code, hint: failed
-    ? `Open Food Facts ist gerade nicht erreichbar. Trag die Nährwerte für ${code} einmal selbst ein, dann ist das Produkt gespeichert.`
-    : `Barcode ${code} ist in Open Food Facts nicht vorhanden. Trag die Nährwerte einmal ein, beim nächsten Scan ist das Produkt sofort da.` });
+  if (f && !f.incomplete) { rememberFood(f); chooseFood(f); return; }
+  const str = x => x === '' || x == null ? '' : String(x).replace('.', ',');
+  pick.nf = f
+    ? blankFood({ name: f.name, brand: f.brand, unit: f.unit, kcal: str(f.kcal), p: str(f.p), c: str(f.c), f: str(f.f), serving: f.serving ? String(f.serving) : '', barcode: code,
+        hint: `${f.name || 'Produkt'} gefunden, aber ohne vollständige Nährwerte. Fotografier die Nährwerttabelle, dann wird der Rest ausgefüllt.` })
+    : blankFood({ barcode: code, hint: failed
+      ? `Open Food Facts ist gerade nicht erreichbar. Fotografier die Nährwerttabelle, dann trage ich alles ein.`
+      : `Barcode ${code} ist noch unbekannt. Fotografier die Nährwerttabelle, dann trage ich alles ein und speichere das Produkt.` });
   renderSheet();
 }
 
@@ -920,10 +1011,21 @@ function libRows() {
   const list = libAll().filter(l => (lib.muscle === 'all' || l.muscle === lib.muscle) && (lib.equip === 'all' || l.equip === lib.equip) && (!q || l.name.toLowerCase().includes(q)));
   if (!list.length) return `<p class="empty">Keine Übung passt zu diesem Filter. Leg sie unten als eigene Übung an.</p>`;
   const where = id => planEdit.filter(d => d.exercises.some(x => x.id === id)).map(d => d.id);
-  return `<ul class="flist">${list.map(l => { const w = where(l.id); return `<li data-act="lib-pick" data-id="${esc(l.id)}"><div class="grow"><div class="nm">${esc(l.name)}</div><div class="meta">${esc(l.muscle)} · ${esc(EQUIP[l.equip] || 'Eigene')} · ${l.sets} × ${l.min}–${l.max}</div></div>${w.length ? `<span class="chip acc">Tag ${w.map(esc).join(', ')}</span>` : ''}</li>`; }).join('')}</ul>`;
+  return `<ul class="flist">${list.map(l => { const w = where(l.id); return `<li data-act="lib-info" data-id="${esc(l.id)}"><div class="grow"><div class="nm">${esc(l.name)}</div><div class="meta">${esc(l.muscle)} · ${esc(EQUIP[l.equip] || 'Eigene')} · ${l.sets} × ${l.min}–${l.max}</div></div>${w.length ? `<span class="chip acc">Tag ${w.map(esc).join(', ')}</span>` : ''}<button class="iconbtn sm" data-act="lib-pick" data-id="${esc(l.id)}" aria-label="${esc(l.name)} direkt übernehmen">${lib.mode === 'swap' ? '⇄' : '+'}</button></li>`; }).join('')}</ul>`;
+}
+function sheetExInfo() {
+  const l = libById(lib.info), g = GUIDE[l.id];
+  return `<div class="sheet-head"><h2>${esc(l.name)}</h2><button class="iconbtn" data-act="lib-info-back" aria-label="Zurück">‹</button></div>
+    <div class="row"><span class="chip acc">${esc(l.muscle)}</span><span class="chip new">${esc(EQUIP[l.equip] || 'Eigene')}</span><span class="chip new">${l.sets} × ${l.min}–${l.max}</span></div>
+    ${hasAnim(l.id) ? `<div class="exanim"><svg id="exAnim" role="img" aria-label="Animation: ${esc(l.name)}"></svg></div>` : ''}
+    ${g ? `<p class="small muted" style="margin:0"><b>Trainiert:</b> ${esc(g.target)}</p>
+      <div><div class="eyebrow" style="margin-bottom:6px">So geht's</div><ol class="principles">${g.how.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
+      <div class="note small"><b>Achte darauf:</b> ${esc(g.tip)}</div>` : '<p class="empty">Für eigene Übungen gibt es keine Anleitung.</p>'}
+    <button class="btn primary big block" data-act="lib-pick" data-id="${esc(l.id)}">${lib.mode === 'swap' ? 'Übung tauschen' : 'Zu ' + esc(planEdit[lib.d].name) + ' hinzufügen'}</button>`;
 }
 function sheetLib() {
   if (lib.custom) return sheetCustomEx();
+  if (lib.info) return sheetExInfo();
   const day = planEdit[lib.d];
   return `<div class="sheet-head"><h2>${lib.mode === 'swap' ? 'Übung tauschen' : 'Übung für ' + esc(day.name)}</h2><button class="iconbtn" data-act="sheet-close" aria-label="Schließen">×</button></div>
     ${lib.mode === 'swap' ? `<p class="small muted" style="margin:0">Ersetzt „${esc(day.exercises[lib.i].name)}“. Die Satzzahl bleibt.</p>` : ''}
@@ -1045,13 +1147,15 @@ async function testPush() {
 /* ---------- sheet plumbing ---------- */
 let sheetFn = null;
 function openSheet(fn) { sheetFn = fn; $('#sheet').hidden = false; document.body.style.overflow = 'hidden'; renderSheet(); }
+let stopAnim = () => {};
 function renderSheet() {
   if (!sheetFn) return;
-  stopLiveScan();
+  stopLiveScan(); stopAnim();
   $('#sheetBody').innerHTML = sheetFn();
   if ($('#scanVideo')) startLiveScan();
+  if ($('#exAnim') && lib && lib.info) stopAnim = mountAnim($('#exAnim'), lib.info);
 }
-function closeSheet() { stopLiveScan(); sheetFn = null; pick = null; mealDraft = null; lib = null; $('#sheet').hidden = true; document.body.style.overflow = ''; }
+function closeSheet() { stopLiveScan(); stopAnim(); sheetFn = null; pick = null; mealDraft = null; lib = null; $('#sheet').hidden = true; document.body.style.overflow = ''; }
 addEventListener('keydown', e => { if (e.key === 'Escape' && sheetFn) closeSheet(); });
 
 /* ---------- events ---------- */
@@ -1132,6 +1236,8 @@ document.addEventListener('click', e => {
     case 'lib-muscle': lib.muscle = ds.v; renderSheet(); break;
     case 'lib-equip': lib.equip = ds.v; renderSheet(); break;
     case 'lib-pick': libPick(ds.id); break;
+    case 'lib-info': lib.info = ds.id; renderSheet(); $('#sheetBody').scrollTop = 0; break;
+    case 'lib-info-back': lib.info = null; renderSheet(); break;
     case 'lib-custom': lib.custom = { name: lib.q, muscle: lib.muscle === 'all' ? MUSCLES[0] : lib.muscle, equip: lib.equip === 'all' ? 'M' : lib.equip, sets: '3', min: '8', max: '12', inc: '2,5' }; renderSheet(); break;
     case 'lib-custom-back': lib.custom = null; renderSheet(); break;
     case 'lib-custom-save': {
@@ -1175,6 +1281,7 @@ document.addEventListener('click', e => {
     case 'nf-save': saveNewFood(); break;
     case 'nf-del': Store.del('foods', pick.nf.id); pick.nf = null; pick.tab = 'suchen'; renderSheet(); toast('Produkt gelöscht'); break;
     case 'code-go': handleCode($('#codeIn').value); break;
+    case 'torch': setTorch(!torchOn); break;
     case 'add-meal': addMealToDay(S.meals[ds.id]); break;
     case 'edit-meal': mealDraft = clone(S.meals[ds.id]); pick = null; openSheet(sheetMeal); break;
     case 'new-meal': mealDraft = { id: 'm' + rid(), name: '', items: [] }; pick = null; openSheet(sheetMeal); break;
@@ -1208,6 +1315,7 @@ document.addEventListener('change', async e => {
     const q = t.value === 'l' ? old / 1000 : t.value === 'portion' ? (f.serving ? old / f.serving : 1) : old; pick.qty = String(r2(q) || (t.value === 'portion' ? 1 : 100)).replace('.', ','); renderSheet(); }
   if (t.id === 'amtSlot') pick.slot = t.value;
   if (t.id === 'chartEx') { chartEx = t.value; drawExChart(); }
+  if (t.id === 'labelFile' && t.files[0] && pick && pick.nf) { readLabel(t.files[0]); return; }
   if (t.id === 'scanFile' && t.files[0]) {
     stopLiveScan(); const file = t.files[0];
     try { const raw = await decodeImage(file); handleCode(raw); }
