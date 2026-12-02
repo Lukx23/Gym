@@ -714,7 +714,7 @@ async function readLabel(file) {
     const data = await imageToBase64(file);
     for (const m of getModels()) {
       try { const out = await m.generateContent([LABEL_PROMPT, { inlineData: { data, mimeType: 'image/jpeg' } }]); res = JSON.parse(out.response.text().replace(/^```(json)?|```$/g, '').trim()); break; }
-      catch (e) { lastErr = e; if (!/not found|404|unsupported|is not supported/i.test(String(e && e.message))) break; }
+      catch (e) { lastErr = e; if (/network|failed to fetch|offline/i.test(String(e && e.message))) break; }
     }
   } catch (e) { lastErr = e; }
   if (!pick || !pick.nf) return;

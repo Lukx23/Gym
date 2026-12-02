@@ -14,4 +14,4 @@ export const VAPID_KEY = '';
 
 // Gemini-Modelle für das Auslesen von Nährwerttabellen (Firebase AI Logic, kostenloser Gemini-Developer-Tarif).
 // Das erste, das antwortet, wird genommen.
-export const AI_MODELS = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
+export const AI_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
