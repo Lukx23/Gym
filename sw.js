@@ -12,7 +12,7 @@ firebase.initializeApp({
 // Messages with a `notification` payload are shown automatically.
 firebase.messaging();
 
-const CACHE = 'gymlog-v5';
+const CACHE = 'gymlog-v6';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'exercises.js','manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

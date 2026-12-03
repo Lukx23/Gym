@@ -179,8 +179,8 @@ const TEMPLATES = {
 };
 const perWeek = () => (S.settings && S.settings.perWeek) || (S.settings ? S.settings.plan.length : 3);
 const DEFAULT_SETTINGS = () => ({ plan: clone(TEMPLATES.maschinen.days), nextDay: 'A', perWeek: 3,
-  goals: { kcal: 2800, p: 160, c: 330, f: 85 },
-  body: { weight: 80, height: 180, age: 25, sex: 'm', activity: 1.55, goal: 300 } });
+  goals: { kcal: 2780, p: 160, c: 373, f: 72 }, actShare: 1, actV: 1,
+  body: { weight: 80, height: 180, age: 25, sex: 'm', activity: 1.375, goal: 300 } });
 
 /* Built-in foods: rough label values per 100 g / 100 ml (Richtwerte) */
 const BASE_FOODS = [
@@ -494,18 +494,62 @@ const allFoods = () => ({ ...BASE_FOODS, ...S.foods });
 const dayDoc = k => S.days[k] || { date: k, entries: [] };
 const sumEntries = es => es.reduce((a, e) => ({ kcal: a.kcal + (e.kcal || 0), p: a.p + (e.p || 0), c: a.c + (e.c || 0), f: a.f + (e.f || 0) }), { kcal: 0, p: 0, c: 0, f: 0 });
 const amtLabel = e => e.unit === 'portion' ? `${fmt(e.qty, 2)} Portion${e.qty === 1 ? '' : 'en'}` : `${fmt(e.qty, 2)} ${e.unit}`;
+/* activity: calories burned by sport and steps, added on top of the base goal (which is calculated without sport) */
+const ACT_SHARE = [[1, 'Voll anrechnen'], [0.5, 'Zur Hälfte anrechnen'], [0, 'Nicht anrechnen']];
+const actShare = () => S.settings.actShare ?? 1;
+const bodyKg = () => num(S.settings.body && S.settings.body.weight) || 75;
+function activityOf(k) {
+  const kg = bodyKg(), d = dayDoc(k);
+  const wos = Object.values(S.workouts).filter(w => (w.date || '').slice(0, 10) === k);
+  const runs = Object.values(S.runs || {}).filter(r => r.date === k);
+  const woKcal = w => Math.round(3.5 * kg * Math.min(120, w.durationMin || 60) / 60);   // strength training, ~3.5 MET above resting
+  const runKm = runs.reduce((a, r) => a + (r.km || 0), 0);
+  const train = wos.reduce((a, w) => a + woKcal(w), 0);
+  const run = Math.round(kg * runKm);                                                      // ~1 kcal per kg per km
+  const steps = Math.round(Math.max(0, num(d.steps) - runKm * 1250) * kg * 0.0004);         // ~320 kcal per 10.000 steps at 80 kg, steps of the run not twice
+  const extra = Math.round(num(d.extra));
+  const raw = train + run + steps + extra;
+  return { wos, runs, woKcal, train, run, steps, extra, raw, total: Math.round(raw * actShare()) };
+}
+function activityCard(A, d) {
+  const share = actShare(), rows = [];
+  A.wos.forEach(w => rows.push([`Training · ${esc(w.dayName || '')}`, `${w.durationMin || '?'} Min`, A.woKcal(w)]));
+  A.runs.forEach(r => rows.push(['Laufen', `${fmt(r.km, 2)} km · ${durStr(r.sec)}`, Math.round(bodyKg() * r.km)]));
+  if (num(d.steps)) rows.push(['Schritte', `${fmt(num(d.steps))} Schritte${A.runs.length ? ' (ohne Lauf)' : ''}`, A.steps]);
+  if (A.extra) rows.push([esc(d.extraNote || 'Sonstiges'), 'eigene Angabe', A.extra]);
+  return `<section class="card">
+    <div class="slot-head"><h3>Bewegung</h3><span class="muted num small">${share ? `+${fmt(A.total)} kcal` : 'nicht angerechnet'}</span></div>
+    ${rows.length ? `<ul class="entries">${rows.map(([n, s, k]) => `<li data-act="act-edit"><div class="grow"><div class="nm">${n}</div><div class="small muted">${s}</div></div><span class="kc">+${fmt(k)}</span></li>`).join('')}</ul>` : `<p class="small muted" style="margin:0">Training und Läufe von diesem Tag zählen automatisch. Schritte trägst du hier ein.</p>`}
+    ${share === 0.5 && A.raw ? `<p class="small muted" style="margin:0">Zur Hälfte angerechnet: ${fmt(A.raw)} kcal verbrannt, ${fmt(A.total)} kcal mehr Budget.</p>` : ''}
+    <div class="row"><button class="btn grow" data-act="act-edit">${num(d.steps) || A.extra ? 'Schritte & Sonstiges ändern' : '+ Schritte & Sonstiges'}</button></div>
+  </section>`;
+}
+function sheetActivity() {
+  const d = dayDoc(foodDate);
+  return `<div class="sheet-head"><h2>Bewegung · ${dateLabel(foodDate)}</h2><button class="iconbtn" data-act="sheet-close" aria-label="Schließen">×</button></div>
+    <label class="f"><span>Schritte (aus der Handy-Gesundheits-App)</span><input id="act-steps" inputmode="numeric" placeholder="z. B. 9500" value="${num(d.steps) || ''}"></label>
+    <div class="grid2"><label class="f"><span>Sonstiges, z. B. Radfahren</span><input id="act-note" placeholder="Aktivität" value="${esc(d.extraNote || '')}"></label>
+    <label class="f"><span>kcal verbrannt</span><input id="act-extra" inputmode="numeric" placeholder="0" value="${num(d.extra) || ''}"></label></div>
+    <p class="small muted" style="margin:0">Training und Läufe zählen automatisch, die musst du hier nicht eintragen. Schritte während eines Laufs werden nicht doppelt gezählt.</p>
+    <button class="btn primary big block" data-act="act-save">Speichern</button>`;
+}
 function viewFood() {
   const g = S.settings.goals, d = dayDoc(foodDate), t = sumEntries(d.entries);
-  const left = g.kcal - t.kcal;
+  const A = activityOf(foodDate), budget = g.kcal + A.total;
+  const left = budget - t.kcal;
   const mb = (lab, v, goal) => { const pct = goal ? v / goal * 100 : 0; return `<div class="macro"><div class="lab"><span>${lab}</span><b>${fmt(v)} / ${fmt(goal)} g</b></div><div class="bar ${pct > 110 ? 'over' : ''}"><i style="width:${Math.min(100, pct)}%"></i></div></div>`; };
   return `
   <div class="daynav"><button class="iconbtn" data-act="day-prev" aria-label="Vorheriger Tag">‹</button><h2>${dateLabel(foodDate)}</h2><button class="iconbtn" data-act="day-next" aria-label="Nächster Tag" ${foodDate >= dkey() ? 'disabled' : ''}>›</button></div>
   <section class="card">
     <div class="row between"><div class="kcal-big"><b>${fmt(Math.abs(left))}</b><span class="muted">kcal ${left >= 0 ? 'übrig' : 'drüber'}</span></div><button class="btn ghost" data-act="goals">Ziele</button></div>
-    <div><div class="row between small" style="margin-bottom:6px"><span class="num">${fmt(t.kcal)} gegessen</span><span class="muted num">Ziel ${fmt(g.kcal)} kcal</span></div>
-    <div class="bar ${t.kcal > g.kcal * 1.1 ? 'over' : ''}"><i style="width:${Math.min(100, g.kcal ? t.kcal / g.kcal * 100 : 0)}%"></i></div></div>
+    <div><div class="row between small" style="margin-bottom:6px"><span class="num">${fmt(t.kcal)} gegessen</span><span class="muted num">Ziel ${fmt(g.kcal)}${A.total ? ` + ${fmt(A.total)} Bewegung` : ''} kcal</span></div>
+    <div class="bar ${t.kcal > budget * 1.1 ? 'over' : ''}"><i style="width:${Math.min(100, budget ? t.kcal / budget * 100 : 0)}%"></i></div></div>
     <div class="macros">${mb('Eiweiß', t.p, g.p)}${mb('Kohlenh.', t.c, g.c)}${mb('Fett', t.f, g.f)}</div>
   </section>
+  ${S.settings.actV ? '' : `<section class="card"><div class="eyebrow">Neu: Bewegung zählt mit</div>
+    <p style="margin:0">Training, Läufe und Schritte erhöhen jetzt dein Tagesbudget. Damit nichts doppelt zählt, sollte dein Ziel <b>ohne Sport</b> berechnet sein. Rechne es einmal neu aus.</p>
+    <div class="row"><button class="btn primary grow" data-act="goals">Ziel neu berechnen</button><button class="btn ghost" data-act="act-v-ok">Passt so</button></div></section>`}
+  ${activityCard(A, d)}
   ${SLOTS.map(([id, name]) => { const es = d.entries.filter(e => e.slot === id); const s = sumEntries(es); return `
   <section class="card">
     <div class="slot-head"><h3>${name}</h3><span class="muted num small">${fmt(s.kcal)} kcal · ${fmt(s.p)} g P</span></div>
@@ -520,13 +564,14 @@ function viewFood() {
 function weekKcalChart() {
   const g = S.settings.goals.kcal, W = 600, H = 170, pad = 28, bw = 46;
   const days = Array.from({ length: 7 }, (_, i) => dkey(new Date(parseKey(foodDate).getTime() - (6 - i) * 864e5 + 3600e3)));
-  const vals = days.map(k => sumEntries(dayDoc(k).entries).kcal);
-  const max = Math.max(g * 1.2, ...vals) || 1;
+  const vals = days.map(k => sumEntries(dayDoc(k).entries).kcal), budgets = days.map(k => g + activityOf(k).total);
+  const max = Math.max(g * 1.2, ...vals, ...budgets) || 1;
   const y = v => H - pad - (v / max) * (H - pad - 14);
   const step = (W - 40) / 7;
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kalorien der letzten 7 Tage">
     <line class="goal" x1="20" x2="${W - 10}" y1="${y(g)}" y2="${y(g)}"/><text x="${W - 10}" y="${y(g) - 5}" text-anchor="end">Ziel ${fmt(g)}</text>
-    ${vals.map((v, i) => { const x = 30 + i * step + (step - bw) / 2; return `<rect class="b ${v > g * 1.1 ? 'over' : ''}" x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(0, H - pad - y(v))}" rx="5"/>
+    ${vals.map((v, i) => { const x = 30 + i * step + (step - bw) / 2, bg = budgets[i]; return `<rect class="b ${v > bg * 1.1 ? 'over' : ''}" x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(0, H - pad - y(v))}" rx="5"/>
+      ${bg > g ? `<line class="goal" x1="${x - 4}" x2="${x + bw + 4}" y1="${y(bg)}" y2="${y(bg)}" style="stroke-dasharray:none;opacity:.8"/>` : ''}
       <text x="${x + bw / 2}" y="${H - 9}" text-anchor="middle">${DAYS_DE[parseKey(days[i]).getDay()]}</text>
       ${v ? `<text x="${x + bw / 2}" y="${y(v) - 5}" text-anchor="middle">${fmt(v)}</text>` : ''}`; }).join('')}
   </svg>`;
@@ -959,10 +1004,11 @@ function sheetGoals() {
     <div class="card"><div class="eyebrow">Rechner für Muskelaufbau</div>
       <div class="grid2"><label class="f"><span>Gewicht kg</span><input id="b-weight" inputmode="decimal" value="${b.weight}"></label><label class="f"><span>Größe cm</span><input id="b-height" inputmode="numeric" value="${b.height}"></label>
       <label class="f"><span>Alter</span><input id="b-age" inputmode="numeric" value="${b.age}"></label><label class="f"><span>Geschlecht</span><select id="b-sex"><option value="m" ${b.sex === 'm' ? 'selected' : ''}>männlich</option><option value="w" ${b.sex === 'w' ? 'selected' : ''}>weiblich</option></select></label>
-      <label class="f"><span>Alltag</span><select id="b-activity">${[[1.375, 'Sitzend + 3× Gym'], [1.55, 'Etwas aktiv + 3× Gym'], [1.7, 'Körperlicher Job + 3× Gym']].map(([v, n]) => `<option value="${v}" ${b.activity == v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="f"><span>Alltag ohne Sport</span><select id="b-activity">${[[1.2, 'Sitzend (Büro, Uni)'], [1.375, 'Viel auf den Beinen'], [1.55, 'Körperlicher Job']].map(([v, n]) => `<option value="${v}" ${b.activity == v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="f"><span>Ziel</span><select id="b-goal">${[[300, 'Muskelaufbau (+300 kcal)'], [0, 'Halten'], [-400, 'Fett verlieren (−400 kcal)']].map(([v, n]) => `<option value="${v}" ${b.goal == v ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <button class="btn" data-act="calc">Ziele berechnen</button>
-      <p class="small muted" style="margin:0">Mifflin-St-Jeor-Grundumsatz × Aktivität, plus Ziel-Aufschlag. Eiweiß 2 g pro kg, Fett 0,9 g pro kg, der Rest Kohlenhydrate. Passe nach 2–3 Wochen an: Ziel beim Aufbau sind etwa 0,25–0,5 % Körpergewicht Zunahme pro Woche.</p></div>
+      <p class="small muted" style="margin:0">Mifflin-St-Jeor-Grundumsatz × Alltag, plus Ziel-Aufschlag. Sport ist bewusst nicht drin: Training, Läufe und Schritte kommen jeden Tag einzeln oben drauf. Eiweiß 2 g pro kg, Fett 0,9 g pro kg, der Rest Kohlenhydrate. Passe nach 2–3 Wochen an: Ziel beim Aufbau sind etwa 0,25–0,5 % Körpergewicht Zunahme pro Woche.</p></div>
+    <label class="f"><span>Verbrannte kcal durch Bewegung</span><select id="g-act">${ACT_SHARE.map(([v, n]) => `<option value="${v}" ${actShare() == v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <button class="btn primary big block" data-act="goals-save">Speichern</button>`;
 }
 function calcGoals() {
@@ -1502,7 +1548,13 @@ document.addEventListener('click', e => {
     case 'scan-food': openPicker('day', ds.slot, 'scan'); break;
     case 'goals': openSheet(sheetGoals); break;
     case 'calc': calcGoals(); break;
+    case 'act-edit': openSheet(sheetActivity); break;
+    case 'act-v-ok': S.settings.actV = 1; Store.saveSettings(); render(); break;
+    case 'act-save': { const d = clone(dayDoc(foodDate));
+      d.steps = Math.max(0, Math.round(num($('#act-steps').value))); d.extra = Math.max(0, Math.round(num($('#act-extra').value))); d.extraNote = $('#act-note').value.trim().slice(0, 40);
+      Store.put('days', foodDate, d); closeSheet(); render(); toast('Bewegung gespeichert'); break; }
     case 'goals-save': S.settings.goals = { kcal: Math.round(num($('#g-kcal').value)), p: Math.round(num($('#g-p').value)), c: Math.round(num($('#g-c').value)), f: Math.round(num($('#g-f').value)) };
+      S.settings.actShare = num($('#g-act').value); S.settings.actV = 1;
       Store.saveSettings(); closeSheet(); render(); toast('Ziele gespeichert'); break;
     case 'entry': {
       const en = dayDoc(foodDate).entries.find(x => x.id === ds.id); if (!en) break;
