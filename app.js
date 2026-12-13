@@ -132,13 +132,15 @@ const LIB = [
   ['legpresscalf', 'Wadenheben an der Beinpresse', 'Waden', 'M', 3, 10, 15, 5, 60],
   ['crunchm', 'Bauchmaschine (Crunch)', 'Bauch', 'M', 2, 10, 15, 2.5, 60],
   ['cablecrunch', 'Kabel-Crunch kniend', 'Bauch', 'K', 2, 10, 15, 2.5, 60],
-  ['legraise', 'Beinheben hängend', 'Bauch', 'KG', 2, 10, 15, 2.5, 60]
+  ['legraise', 'Beinheben hängend', 'Bauch', 'KG', 2, 10, 15, 2.5, 60],
+  ['tibraise', 'Tibialis Raises (an der Wand)', 'Waden', 'KG', 2, 15, 20, 1, 45]
 ].map(([id, name, muscle, equip, sets, min, max, inc, rest]) => ({ id, name, muscle, equip, sets, min, max, inc, rest }));
 const libAll = () => [...LIB, ...((S.settings && S.settings.customLib) || [])];
 const libById = id => libAll().find(x => x.id === id);
 const exMuscle = e => e.muscle || (libById(e.id) || {}).muscle || 'Sonstiges';
 const exEquip = e => e.equip || (libById(e.id) || {}).equip || '';
 const mk = (id, sets) => { const l = LIB.find(x => x.id === id); return { id, name: l.name, muscle: l.muscle, equip: l.equip, sets: sets || l.sets, min: l.min, max: l.max, inc: l.inc, rest: l.rest }; };
+const mkr = (id, sets, min, max) => ({ ...mk(id, sets), min, max });
 const day = (id, name, focus, exercises) => ({ id, name, focus, exercises });
 const TEMPLATES = {
   m2: { freq: 2, name: 'Ganzkörper A/B', desc: '2 Ganzkörper-Tage im Wechsel', days: [
@@ -149,6 +151,11 @@ const TEMPLATES = {
     { id: 'A', name: 'Tag A', focus: 'Beinpresse · Brustpresse', exercises: [mk('legpress', 3), mk('chestpress', 3), mk('csrow', 3), mk('lycurl', 3), mk('latraisem', 3), mk('curlm', 2), mk('pushdown', 2)] },
     { id: 'B', name: 'Tag B', focus: 'Hackenschmidt · Latzug', exercises: [mk('hack', 3), mk('inclinechestpress', 3), mk('latpd', 3), mk('securl', 3), mk('shoulderpress', 2), mk('cablelatraise', 2), mk('preacher', 2), mk('calf', 3)] },
     { id: 'C', name: 'Tag C', focus: 'Hip Thrust · Butterfly', exercises: [mk('hipthrust', 3), mk('legext', 3), mk('pecdeck', 3), mk('seatedrowm', 3), mk('latpdclose', 2), mk('reversefly', 2), mk('triextm', 2), mk('cablecurl', 2)] }
+  ]},
+  ppl3: { freq: 3, name: 'Push / Pull / Legs', desc: 'Drücken, Ziehen, Beine, je einmal pro Woche', days: [
+    day('A', 'Push', 'Brust · Schultern · Trizeps', [mkr('chestpress', 3, 8, 12), mkr('shoulderpress', 3, 8, 12), mkr('inclinechestpress', 2, 10, 15), mkr('latraisem', 2, 12, 15), mkr('pushdown', 2, 10, 15)]),
+    day('B', 'Pull', 'Rücken · Bizeps · hintere Schulter', [mkr('latpd', 3, 8, 12), mkr('seatedrowm', 3, 8, 12), mkr('reversefly', 2, 12, 15), mkr('curlm', 2, 10, 15), mkr('facepull', 2, 12, 15)]),
+    day('C', 'Legs', 'Beine · Po · Waden · Bauch', [mkr('legpress', 3, 8, 12), mkr('hipthrust', 3, 8, 12), mkr('securl', 2, 10, 15), mkr('legext', 2, 10, 15), mkr('calf', 2, 12, 15), mkr('tibraise', 2, 15, 20), mkr('crunchm', 2, 10, 15)])
   ]},
   m4: { freq: 4, name: 'Ober-/Unterkörper', desc: '2× Oberkörper, 2× Unterkörper', days: [
     day('A', 'Oberkörper A', 'Brustpresse · Rudern', [mk('chestpress', 3), mk('csrow', 3), mk('shoulderpress', 3), mk('latpd', 3), mk('latraisem', 2), mk('curlm', 2), mk('pushdown', 2)]),
