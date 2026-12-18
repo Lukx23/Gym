@@ -86,7 +86,16 @@ label.sw input{width:22px;height:22px;accent-color:var(--accent)}
 .plist .nm{font-weight:600}
 .ex{gap:10px}
 .ex-head{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
-.ex-head h3{font-size:21px}
+.ex-head h3{font-size:21px;flex:1}
+.ex-head .iconbtn.sm{width:30px;height:30px;border-radius:50%;font-size:15px;color:var(--accent)}
+.exphoto{margin:0;display:grid;gap:4px}
+.exphoto .pics{position:relative;background:#fff;border:1px solid var(--line);border-radius:14px;aspect-ratio:4/3;overflow:hidden}
+.exphoto img{position:absolute;inset:6%;width:88%;height:88%;object-fit:contain}
+.exphoto img.end{animation:exfade 3.2s ease-in-out infinite}
+@keyframes exfade{0%,30%{opacity:0}45%,80%{opacity:1}95%,100%{opacity:0}}
+.exphoto figcaption{font-size:11px;color:var(--muted);text-align:right}
+.exphoto figcaption a{color:inherit}
+@media (prefers-reduced-motion: reduce){.exphoto .pics{aspect-ratio:8/3}.exphoto img{width:44%;inset:6% auto auto 4%}.exphoto img.end{animation:none;left:52%}}
 .ex-why{margin:0;font-size:14px}
 .ex-meta{font-size:13px;color:var(--muted)}
 table.sets{width:100%;border-collapse:separate;border-spacing:0 6px}

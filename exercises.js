@@ -141,6 +141,18 @@ const phase = u => { // hold, move, hold, move back
   if (u < 0.62) return 1; return (1 + Math.cos(Math.PI * (u - 0.62) / 0.38)) / 2;
 };
 
+/* Human illustrations (start + end position) from Everkinetic, CC BY-SA 4.0: https://github.com/everkinetic/data
+   Files live in img/ex/NNNN-relaxation.svg and NNNN-tension.svg. Exercises without a match keep the stick figure. */
+export const PHOTO = {
+  chestpress: '0066', bench: '0042', inclinedb: '0061', smithincline: '0081', dips: '0054', cablefly: '0048',
+  latpd: '0093', latpdclose: '0096', cablerow: '0025', seatedrowm: '0025', pullover: '0092', backext: '0103', pullup: '0087', tbar: '0029',
+  latraise: '0018', curlm: '0253', preacher: '0236', cablecurl: '0212', ezcurl: '0226', hammer: '0227', inclinecurl: '0214',
+  pushdown: '0205', triextm: '0210', skull: '0183',
+  legpress: '0127', hack: '0123', smithsquat: '0124', squat: '0122', legext: '0142', lycurl: '0117', securl: '0119',
+  glutekick: '0112', abductor: '0156', adductor: '0157', rdl: '0118',
+  calf: '0282', seatedcalf: '0279', legpresscalf: '0273', cablecrunch: '0288'
+};
+export const hasPhoto = id => !!PHOTO[id];
 export const hasAnim = id => !!DEFS[id];
 export function mountAnim(svg, id) {
   const D = DEFS[id]; if (!D || !svg) return () => {};

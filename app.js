@@ -4,7 +4,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { getMessaging, getToken, deleteToken, isSupported as messagingSupported } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-messaging.js';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken as getAppCheckToken } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-app-check.js';
 import { firebaseConfig, VAPID_KEY, AI_MODELS, APP_CHECK_SITE_KEY } from './config.js';
-import { mountAnim, hasAnim, GUIDE } from './exercises.js';
+import { mountAnim, hasAnim, hasPhoto, PHOTO, GUIDE } from './exercises.js';
 
 /* ---------- firebase ---------- */
 const fbApp = initializeApp(firebaseConfig);
@@ -135,6 +135,18 @@ const LIB = [
   ['legraise', 'Beinheben hängend', 'Bauch', 'KG', 2, 10, 15, 2.5, 60],
   ['tibraise', 'Tibialis Raises (an der Wand)', 'Waden', 'KG', 2, 15, 20, 1, 45]
 ].map(([id, name, muscle, equip, sets, min, max, inc, rest]) => ({ id, name, muscle, equip, sets, min, max, inc, rest }));
+/* rest: 3 min for compound lifts (several muscle groups), 2 min for isolation */
+const COMPOUND = new Set(['chestpress', 'inclinechestpress', 'smithincline', 'bench', 'inclinedb', 'dips', 'latpd', 'latpdclose', 'csrow', 'seatedrowm', 'lowrowm', 'cablerow', 'pullup', 'tbar', 'dbrow',
+  'shoulderpress', 'dbpress', 'tridipm', 'legpress', 'hack', 'pendulum', 'smithsquat', 'squat', 'bulgarian', 'hipthrust', 'rdl']);
+const REST_C = 180, REST_I = 120;
+LIB.forEach(l => { l.rest = COMPOUND.has(l.id) ? REST_C : REST_I; });
+function migrateSettings() {
+  const st = S.settings; if (!st || st.restV === 1) return false;
+  (st.plan || []).forEach(d => d.exercises.forEach(x => { const l = LIB.find(y => y.id === x.id); x.rest = l ? l.rest : Math.max(REST_I, x.rest || 0); }));
+  (st.customLib || []).forEach(x => { x.rest = Math.max(REST_I, x.rest || 0); });
+  if (draft) { draft.exercises.forEach(e => { const l = LIB.find(y => y.id === e.exId); if (l) e.cfg.rest = l.rest; }); LS.set('ht-draft', draft); }
+  st.restV = 1; return true;
+}
 const libAll = () => [...LIB, ...((S.settings && S.settings.customLib) || [])];
 const libById = id => libAll().find(x => x.id === id);
 const exMuscle = e => e.muscle || (libById(e.id) || {}).muscle || 'Sonstiges';
@@ -186,7 +198,7 @@ const TEMPLATES = {
 };
 const perWeek = () => (S.settings && S.settings.perWeek) || (S.settings ? S.settings.plan.length : 3);
 const DEFAULT_SETTINGS = () => ({ plan: clone(TEMPLATES.maschinen.days), nextDay: 'A', perWeek: 3,
-  goals: { kcal: 2780, p: 160, c: 373, f: 72 }, actShare: 1, actV: 1,
+  goals: { kcal: 2780, p: 160, c: 373, f: 72 }, actShare: 1, actV: 1, restV: 1,
   body: { weight: 80, height: 180, age: 25, sex: 'm', activity: 1.375, goal: 300 } });
 
 /* Built-in foods: rough label values per 100 g / 100 ml (Richtwerte) */
@@ -233,11 +245,12 @@ const Store = {
     for (const [coll, snap] of [['workouts', w], ['foods', f], ['meals', m], ['days', d], ['runs', rn]])
       snap.forEach(x => { S[coll][x.id] = x.data(); });
     if (!S.settings) { S.settings = DEFAULT_SETTINGS(); this.saveSettings(); }
+    else if (migrateSettings()) this.saveSettings();
   },
   initLocal() {
     this.reset(); this.mode = 'local'; this.uid = null;
     const L = LS.get('ht-data') || {};
-    S.settings = L.settings || DEFAULT_SETTINGS();
+    S.settings = L.settings || DEFAULT_SETTINGS(); migrateSettings();
     for (const k of ['workouts', 'foods', 'meals', 'days', 'runs']) S[k] = L[k] || {};
     this.saveLocal();
   },
@@ -419,7 +432,7 @@ function viewWorkout() {
   </section>
   ${draft.exercises.map((e, i) => `
   <section class="card ex">
-    <div class="ex-head"><h3>${esc(e.name)}</h3><span class="chip ${e.sugg.kind}">${esc(e.sugg.label)}</span></div>
+    <div class="ex-head"><h3>${esc(e.name)}</h3>${hasGuide(e.exId) ? `<button class="iconbtn sm" data-act="ex-guide" data-id="${esc(e.exId)}" aria-label="So geht's: ${esc(e.name)}" title="So geht's">?</button>` : ''}<span class="chip ${e.sugg.kind}">${esc(e.sugg.label)}</span></div>
     <p class="ex-why">${esc(e.sugg.text)}</p>
     <div class="ex-meta num">${e.cfg.sets} × ${e.cfg.min}–${e.cfg.max} · Pause ${mmss(e.cfg.rest)} · ${esc(lastText(e.exId))}</div>
     <table class="sets"><thead><tr><th>Satz</th><th>kg</th><th>Wdh.</th><th></th></tr></thead><tbody>
@@ -1308,14 +1321,31 @@ function libRows() {
   const where = id => planEdit.filter(d => d.exercises.some(x => x.id === id)).map(d => d.id);
   return `<ul class="flist">${list.map(l => { const w = where(l.id); return `<li data-act="lib-info" data-id="${esc(l.id)}"><div class="grow"><div class="nm">${esc(l.name)}</div><div class="meta">${esc(l.muscle)} · ${esc(EQUIP[l.equip] || 'Eigene')} · ${l.sets} × ${l.min}–${l.max}</div></div>${w.length ? `<span class="chip acc">Tag ${w.map(esc).join(', ')}</span>` : ''}<button class="iconbtn sm" data-act="lib-pick" data-id="${esc(l.id)}" aria-label="${esc(l.name)} direkt übernehmen">${lib.mode === 'swap' ? '⇄' : '+'}</button></li>`; }).join('')}</ul>`;
 }
-function sheetExInfo() {
-  const l = libById(lib.info), g = GUIDE[l.id];
-  return `<div class="sheet-head"><h2>${esc(l.name)}</h2><button class="iconbtn" data-act="lib-info-back" aria-label="Zurück">‹</button></div>
-    <div class="row"><span class="chip acc">${esc(l.muscle)}</span><span class="chip new">${esc(EQUIP[l.equip] || 'Eigene')}</span><span class="chip new">${l.sets} × ${l.min}–${l.max}</span></div>
-    ${hasAnim(l.id) ? `<div class="exanim"><svg id="exAnim" role="img" aria-label="Animation: ${esc(l.name)}"></svg></div>` : ''}
+/* exercise visual + how-to, used in the library and during a workout */
+const hasGuide = id => !!(GUIDE[id] || hasPhoto(id) || hasAnim(id));
+function exVisual(id, name) {
+  if (hasPhoto(id)) { const n = PHOTO[id];
+    return `<figure class="exphoto"><div class="pics" role="img" aria-label="Start- und Endposition: ${esc(name)}"><img src="img/ex/${n}-relaxation.svg" alt=""><img class="end" src="img/ex/${n}-tension.svg" alt=""></div>
+      <figcaption>Zeichnung: <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.de" target="_blank" rel="noopener">CC BY-SA 4.0</a></figcaption></figure>`; }
+  return hasAnim(id) ? `<div class="exanim"><svg id="exAnim" data-id="${esc(id)}" role="img" aria-label="Animation: ${esc(name)}"></svg></div>` : '';
+}
+function exGuideHTML(l) {
+  const g = GUIDE[l.id];
+  return `${exVisual(l.id, l.name)}
     ${g ? `<p class="small muted" style="margin:0"><b>Trainiert:</b> ${esc(g.target)}</p>
       <div><div class="eyebrow" style="margin-bottom:6px">So geht's</div><ol class="principles">${g.how.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
-      <div class="note small"><b>Achte darauf:</b> ${esc(g.tip)}</div>` : '<p class="empty">Für eigene Übungen gibt es keine Anleitung.</p>'}
+      <div class="note small"><b>Achte darauf:</b> ${esc(g.tip)}</div>` : '<p class="empty">Für eigene Übungen gibt es keine Anleitung.</p>'}`;
+}
+let guideId = null;
+function sheetGuide() {
+  const l = libById(guideId) || { id: guideId, name: 'Übung' };
+  return `<div class="sheet-head"><h2>${esc(l.name)}</h2><button class="iconbtn" data-act="sheet-close" aria-label="Schließen">×</button></div>${exGuideHTML(l)}`;
+}
+function sheetExInfo() {
+  const l = libById(lib.info);
+  return `<div class="sheet-head"><h2>${esc(l.name)}</h2><button class="iconbtn" data-act="lib-info-back" aria-label="Zurück">‹</button></div>
+    <div class="row"><span class="chip acc">${esc(l.muscle)}</span><span class="chip new">${esc(EQUIP[l.equip] || 'Eigene')}</span><span class="chip new">${l.sets} × ${l.min}–${l.max}</span></div>
+    ${exGuideHTML(l)}
     <button class="btn primary big block" data-act="lib-pick" data-id="${esc(l.id)}">${lib.mode === 'swap' ? 'Übung tauschen' : 'Zu ' + esc(planEdit[lib.d].name) + ' hinzufügen'}</button>`;
 }
 function sheetLib() {
@@ -1448,9 +1478,9 @@ function renderSheet() {
   stopLiveScan(); stopAnim();
   $('#sheetBody').innerHTML = sheetFn();
   if ($('#scanVideo')) startLiveScan();
-  if ($('#exAnim') && lib && lib.info) stopAnim = mountAnim($('#exAnim'), lib.info);
+  if ($('#exAnim')) stopAnim = mountAnim($('#exAnim'), $('#exAnim').dataset.id);
 }
-function closeSheet() { stopLiveScan(); stopAnim(); sheetFn = null; pick = null; mealDraft = null; lib = null; runDraft = null; $('#sheet').hidden = true; document.body.style.overflow = ''; }
+function closeSheet() { stopLiveScan(); stopAnim(); sheetFn = null; pick = null; mealDraft = null; lib = null; runDraft = null; guideId = null; $('#sheet').hidden = true; document.body.style.overflow = ''; }
 addEventListener('keydown', e => { if (e.key === 'Escape' && sheetFn) closeSheet(); });
 
 /* ---------- events ---------- */
@@ -1539,13 +1569,14 @@ document.addEventListener('click', e => {
     case 'lib-equip': lib.equip = ds.v; renderSheet(); break;
     case 'lib-pick': libPick(ds.id); break;
     case 'lib-info': lib.info = ds.id; renderSheet(); $('#sheetBody').scrollTop = 0; break;
-    case 'lib-info-back': lib.info = null; renderSheet(); break;
+    case 'lib-info-back': stopAnim(); lib.info = null; renderSheet(); break;
+    case 'ex-guide': guideId = ds.id; openSheet(sheetGuide); break;
     case 'lib-custom': lib.custom = { name: lib.q, muscle: lib.muscle === 'all' ? MUSCLES[0] : lib.muscle, equip: lib.equip === 'all' ? 'M' : lib.equip, sets: '3', min: '8', max: '12', inc: '2,5' }; renderSheet(); break;
     case 'lib-custom-back': lib.custom = null; renderSheet(); break;
     case 'lib-custom-save': {
       const c = lib.custom; if (!c.name.trim()) { toast('Bitte einen Namen eingeben.'); break; }
       const min = Math.max(1, Math.round(num(c.min))) || 8;
-      const l = { id: 'x' + rid(), name: c.name.trim(), muscle: c.muscle, equip: c.equip, sets: Math.max(1, Math.round(num(c.sets))) || 3, min, max: Math.max(min, Math.round(num(c.max))), inc: num(c.inc) > 0 ? r2(num(c.inc)) : 2.5, rest: 90 };
+      const l = { id: 'x' + rid(), name: c.name.trim(), muscle: c.muscle, equip: c.equip, sets: Math.max(1, Math.round(num(c.sets))) || 3, min, max: Math.max(min, Math.round(num(c.max))), inc: num(c.inc) > 0 ? r2(num(c.inc)) : 2.5, rest: REST_I };
       S.settings.customLib = [...(S.settings.customLib || []), l]; Store.saveSettings(); libPick(l.id); break;
     }
     /* food */
