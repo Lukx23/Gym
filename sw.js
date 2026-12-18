@@ -12,7 +12,7 @@ firebase.initializeApp({
 // Messages with a `notification` payload are shown automatically.
 firebase.messaging();
 
-const CACHE = 'gymlog-v8';
+const CACHE = 'gymlog-v9';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'exercises.js','manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -26,7 +26,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(e.request, { cache: 'no-cache' }).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
       return res;
     }).catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))

@@ -116,16 +116,46 @@ function frontJoints(P, seated) {
 }
 
 /* ---------- drawing ---------- */
-const seg = (a, b, c = 'bd') => ln(a, b, c);
+/* Body: a mannequin made of tapered limbs (capsules) and a shaped torso instead of lines.
+   Every part gets a thin outline in the background colour, so overlapping parts stay readable. */
+const P2 = (x, y) => `${fx(x)} ${fx(y)}`;
+function cap(a, b, ra, rb, c = 'bd') {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+  return `<path class="${c}" d="M${P2(a[0] + nx * ra, a[1] + ny * ra)} L${P2(b[0] + nx * rb, b[1] + ny * rb)} A${rb} ${rb} 0 0 0 ${P2(b[0] - nx * rb, b[1] - ny * rb)} L${P2(a[0] - nx * ra, a[1] - ny * ra)} A${ra} ${ra} 0 0 0 ${P2(a[0] + nx * ra, a[1] + ny * ra)}Z"/>`;
+}
+function blob(pts, c = 'bd') { // smooth closed curve through the midpoints of a polygon
+  const m = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], n = pts.length;
+  let d = `M${P2(...m(pts[n - 1], pts[0]))}`;
+  for (let i = 0; i < n; i++) d += ` Q${P2(...pts[i])} ${P2(...m(pts[i], pts[(i + 1) % n]))}`;
+  return `<path class="${c}" d="${d}Z"/>`;
+}
+const R = { th: [7, 4.8], sh: [4.6, 3], ft: [2.8, 2], ua: [4.6, 3.4], fa: [3.4, 2.5], hand: 3.1, neck: 2.9 };
+function leg(p, k, a, toe, c) { return cap(p, k, ...R.th, c) + cap(k, a, ...R.sh, c) + cap(a, toe, ...R.ft, c); }
+function arm(s, e, w, c) { return cap(s, e, ...R.ua, c) + cap(e, w, ...R.fa, c) + ci(w, R.hand, c); }
+function torsoSide(J) {
+  const ax = [J.s[0] - J.p[0], J.s[1] - J.p[1]], len = Math.hypot(...ax) || 1, u = [ax[0] / len, ax[1] / len], f = [-u[1], u[0]];
+  const at = (k, o) => [J.p[0] + u[0] * len * k + f[0] * o, J.p[1] + u[1] * len * k + f[1] * o];
+  // front: belly, chest; back: glutes, lower back, upper back
+  return blob([at(-0.1, 2), at(0.05, 6.4), at(0.45, 5.8), at(0.76, 8.6), at(0.98, 5.2), at(1.06, 0), at(0.98, -5.6), at(0.72, -6.6), at(0.42, -5), at(0.12, -8.2), at(-0.1, -4)]);
+}
 function drawSide(J) {
   let s = '';
-  if (J.k2) s += seg(J.p, J.k2, 'bd2') + seg(J.k2, J.a2, 'bd2') + seg(J.a2, J.toe2, 'bd2');
-  s += seg(J.p, J.k) + seg(J.k, J.a) + seg(J.a, J.toe) + seg(J.p, J.s) + ci(J.h, L.HR, 'hd') + seg(J.s, J.e) + seg(J.e, J.w);
+  const o = p => [p[0] - 2.5, p[1] - 1.5]; // far-side arm and leg, slightly offset and darker, for depth
+  s += J.k2 ? leg(J.p, J.k2, J.a2, J.toe2, 'bd2') : leg(o(J.p), o(J.k), o(J.a), o(J.toe), 'bd2');
+  s += arm(o(J.s), o(J.e), o(J.w), 'bd2');
+  const neckTop = add(J.s, Math.atan2(J.h[0] - J.s[0], J.h[1] - J.s[1]) * 180 / Math.PI, L.N + 1);
+  s += torsoSide(J) + leg(J.p, J.k, J.a, J.toe) + cap(J.s, neckTop, R.neck, R.neck * 0.9) + ci(J.h, L.HR, 'hd')
+    + ci(J.s, 5.2) + arm(J.s, J.e, J.w);
   return s;
 }
 function drawFront(J) {
-  let s = seg(J.pel, J.neck) + seg(J.r.s, J.l.s) + seg(J.r.hip, J.l.hip) + ci(J.h, L.HR, 'hd');
-  for (const k of [J.r, J.l]) s += seg(k.s, k.e) + seg(k.e, k.w) + seg(k.hip, k.k) + seg(k.k, k.a) + seg(k.a, k.toe);
+  const cx = J.neck[0], sy = J.neck[1], py = J.pel[1], h = py - sy;
+  let s = '';
+  for (const k of [J.r, J.l]) s += leg(k.hip, k.k, k.a, k.toe);
+  s += blob([[cx, sy - 2], [cx + 15, sy], [cx + 17, sy + 5], [cx + 13, sy + h * 0.35], [cx + 9, sy + h * 0.72], [cx + 11, py + 1], [cx + 7, py + 6], [cx, py + 7],
+    [cx - 7, py + 6], [cx - 11, py + 1], [cx - 9, sy + h * 0.72], [cx - 13, sy + h * 0.35], [cx - 17, sy + 5], [cx - 15, sy]]);
+  s += cap(J.neck, [cx, sy - L.N - 1], R.neck, R.neck * 0.9) + ci(J.h, L.HR, 'hd');
+  for (const k of [J.r, J.l]) s += ci(k.s, 5) + arm(k.s, k.e, k.w);
   return s;
 }
 const lerp = (a, b, t) => {
@@ -141,18 +171,6 @@ const phase = u => { // hold, move, hold, move back
   if (u < 0.62) return 1; return (1 + Math.cos(Math.PI * (u - 0.62) / 0.38)) / 2;
 };
 
-/* Human illustrations (start + end position) from Everkinetic, CC BY-SA 4.0: https://github.com/everkinetic/data
-   Files live in img/ex/NNNN-relaxation.svg and NNNN-tension.svg. Exercises without a match keep the stick figure. */
-export const PHOTO = {
-  chestpress: '0066', bench: '0042', inclinedb: '0061', smithincline: '0081', dips: '0054', cablefly: '0048',
-  latpd: '0093', latpdclose: '0096', cablerow: '0025', seatedrowm: '0025', pullover: '0092', backext: '0103', pullup: '0087', tbar: '0029',
-  latraise: '0018', curlm: '0253', preacher: '0236', cablecurl: '0212', ezcurl: '0226', hammer: '0227', inclinecurl: '0214',
-  pushdown: '0205', triextm: '0210', skull: '0183',
-  legpress: '0127', hack: '0123', smithsquat: '0124', squat: '0122', legext: '0142', lycurl: '0117', securl: '0119',
-  glutekick: '0112', abductor: '0156', adductor: '0157', rdl: '0118',
-  calf: '0282', seatedcalf: '0279', legpresscalf: '0273', cablecrunch: '0288'
-};
-export const hasPhoto = id => !!PHOTO[id];
 export const hasAnim = id => !!DEFS[id];
 export function mountAnim(svg, id) {
   const D = DEFS[id]; if (!D || !svg) return () => {};

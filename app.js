@@ -4,7 +4,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { getMessaging, getToken, deleteToken, isSupported as messagingSupported } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-messaging.js';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken as getAppCheckToken } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-app-check.js';
 import { firebaseConfig, VAPID_KEY, AI_MODELS, APP_CHECK_SITE_KEY } from './config.js';
-import { mountAnim, hasAnim, hasPhoto, PHOTO, GUIDE } from './exercises.js';
+import { mountAnim, hasAnim, GUIDE } from './exercises.js';
 
 /* ---------- firebase ---------- */
 const fbApp = initializeApp(firebaseConfig);
@@ -1322,11 +1322,8 @@ function libRows() {
   return `<ul class="flist">${list.map(l => { const w = where(l.id); return `<li data-act="lib-info" data-id="${esc(l.id)}"><div class="grow"><div class="nm">${esc(l.name)}</div><div class="meta">${esc(l.muscle)} · ${esc(EQUIP[l.equip] || 'Eigene')} · ${l.sets} × ${l.min}–${l.max}</div></div>${w.length ? `<span class="chip acc">Tag ${w.map(esc).join(', ')}</span>` : ''}<button class="iconbtn sm" data-act="lib-pick" data-id="${esc(l.id)}" aria-label="${esc(l.name)} direkt übernehmen">${lib.mode === 'swap' ? '⇄' : '+'}</button></li>`; }).join('')}</ul>`;
 }
 /* exercise visual + how-to, used in the library and during a workout */
-const hasGuide = id => !!(GUIDE[id] || hasPhoto(id) || hasAnim(id));
+const hasGuide = id => !!(GUIDE[id] || hasAnim(id));
 function exVisual(id, name) {
-  if (hasPhoto(id)) { const n = PHOTO[id];
-    return `<figure class="exphoto"><div class="pics" role="img" aria-label="Start- und Endposition: ${esc(name)}"><img src="img/ex/${n}-relaxation.svg" alt=""><img class="end" src="img/ex/${n}-tension.svg" alt=""></div>
-      <figcaption>Zeichnung: <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.de" target="_blank" rel="noopener">CC BY-SA 4.0</a></figcaption></figure>`; }
   return hasAnim(id) ? `<div class="exanim"><svg id="exAnim" data-id="${esc(id)}" role="img" aria-label="Animation: ${esc(name)}"></svg></div>` : '';
 }
 function exGuideHTML(l) {
